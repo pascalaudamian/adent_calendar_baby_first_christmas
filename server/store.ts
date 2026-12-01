@@ -49,8 +49,19 @@ function ensureLocalDirs(): void {
 }
 
 function getSupabaseAdminClient(): SupabaseClient | null {
-  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
-  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const url = (
+    process.env.SUPABASE_URL ||
+    process.env.ADVENT_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_ADVENT_SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    ''
+  ).trim();
+  const serviceKey = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.ADVENT_SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.ADVENT_SUPABASE_SECRET_KEY ||
+    ''
+  ).trim();
   if (!url || !serviceKey) return null;
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
