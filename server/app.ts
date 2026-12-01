@@ -56,8 +56,24 @@ function getClientIp(req: Request): string {
   return req.ip || 'unknown';
 }
 
+function isHttpsRequest(req: Request): boolean {
+  const xfProto = req.headers['x-forwarded-proto'];
+  const protoStr = Array.isArray(xfProto) ? xfProto[0] : xfProto;
+  if (req.secure || (protoStr && protoStr.split(',')[0].trim().toLowerCase() === 'https')) {
+    return true;
+  }
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.startsWith('https://')) {
+    return true;
+  }
+  if ((process.env.APP_URL || '').startsWith('https://')) {
+    return true;
+  }
+  return false;
+}
+
 function cookieOptions(req: Request, maxAgeMs: number) {
-  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const isHttps = isHttpsRequest(req);
   return {
     httpOnly: true,
     secure: isHttps,
@@ -69,7 +85,7 @@ function cookieOptions(req: Request, maxAgeMs: number) {
 }
 
 function clearCookieHelper(req: Request, res: Response, name: string): void {
-  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const isHttps = isHttpsRequest(req);
   res.clearCookie(name, {
     httpOnly: true,
     secure: isHttps,
@@ -79,17 +95,22 @@ function clearCookieHelper(req: Request, res: Response, name: string): void {
   });
 }
 
-function extractAuthToken(req: Request): string | null {
+function extractAuthTokenCandidates(req: Request): {
+  tokens: string[];
+  hasAuthCookie: boolean;
+} {
+  const tokens: string[] = [];
   const header = req.headers.authorization;
   if (header && header.startsWith('Bearer ')) {
     const bearer = header.slice(7).trim();
-    if (bearer) return bearer;
+    if (bearer) tokens.push(bearer);
   }
   const cookies = (req as Request & { cookies?: Record<string, string> }).cookies;
-  if (cookies && cookies[AUTH_COOKIE_NAME]) {
-    return cookies[AUTH_COOKIE_NAME];
+  const cookieToken = cookies?.[AUTH_COOKIE_NAME]?.trim() || '';
+  if (cookieToken && !tokens.includes(cookieToken)) {
+    tokens.push(cookieToken);
   }
-  return null;
+  return { tokens, hasAuthCookie: Boolean(cookieToken) };
 }
 
 function extractFamilyToken(req: Request): string | null {
@@ -105,24 +126,35 @@ function extractFamilyToken(req: Request): string | null {
 }
 
 async function resolveAuthenticatedUser(req: Request): Promise<UserProfile | null> {
-  const token = extractAuthToken(req);
-  if (!token) return null;
+  const { tokens } = extractAuthTokenCandidates(req);
+  if (tokens.length === 0) return null;
 
-  const localPayload = verifyToken(token);
-  if (localPayload && ['admin', 'parent', 'family_member'].includes(localPayload.role)) {
-    const profile = await repository.getUserProfile(localPayload.sub);
-    if (profile) return profile;
-    return {
-      id: localPayload.sub,
-      full_name: localPayload.fullName || '',
-      email: localPayload.email || '',
-      role: localPayload.role as UserProfile['role'],
-    };
+  let lastDbError: Error | null = null;
+
+  for (const token of tokens) {
+    const localPayload = verifyToken(token);
+    if (localPayload && ['admin', 'parent', 'family_member'].includes(localPayload.role)) {
+      try {
+        const profile = await repository.getUserProfile(localPayload.sub);
+        if (profile) return profile;
+      } catch (err) {
+        lastDbError = err as Error;
+      }
+      continue;
+    }
+
+    if (isSupabaseBackendConfigured()) {
+      try {
+        const sbUser = await repository.verifySupabaseUserToken(token);
+        if (sbUser) return sbUser;
+      } catch (err) {
+        lastDbError = err as Error;
+      }
+    }
   }
 
-  if (isSupabaseBackendConfigured()) {
-    const sbUser = await repository.verifySupabaseUserToken(token);
-    if (sbUser) return sbUser;
+  if (lastDbError) {
+    throw lastDbError;
   }
 
   return null;
@@ -237,7 +269,10 @@ function runMigrationOnce(): Promise<void> {
 }
 
 export async function createApiApp(): Promise<Express> {
-  await runMigrationOnce();
+  // Start schema check/migration in background so port binding & health checks never block
+  void runMigrationOnce().catch((err) => {
+    console.warn('Background schema migration skipped:', (err as Error).message);
+  });
 
   const app = express();
   app.set('trust proxy', 1);
@@ -267,7 +302,7 @@ export async function createApiApp(): Promise<Express> {
   });
 
   // ---------------------------------------------------------------------------
-  // Health Check & Runtime Public Supabase Config
+  // Health Check & Runtime Public Supabase Config (Instant response)
   // ---------------------------------------------------------------------------
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -297,16 +332,32 @@ export async function createApiApp(): Promise<Express> {
     res.json({ supabaseUrl, supabaseAnonKey });
   });
 
+  // Ensure any DB-backed API call waits for migration check if still in progress
+  app.use('/api', (_req, _res, next) => {
+    runMigrationOnce()
+      .then(() => next())
+      .catch(() => next());
+  });
+
   // ---------------------------------------------------------------------------
   // Authentication & Registration Routes
   // ---------------------------------------------------------------------------
   app.get('/api/auth/status', async (req, res) => {
     try {
-      const [state, user, settings] = await Promise.all([
+      const { hasAuthCookie } = extractAuthTokenCandidates(req);
+      let authError: string | undefined;
+      let user: UserProfile | null = null;
+
+      const [state, settings] = await Promise.all([
         repository.getAdminAuthState(),
-        resolveAuthenticatedUser(req),
         repository.getCalendarSettings(),
       ]);
+
+      try {
+        user = await resolveAuthenticatedUser(req);
+      } catch (err) {
+        authError = (err as Error).message || 'Failed to verify session against user profiles.';
+      }
 
       let hasFamilyAccess = false;
       if (user) {
@@ -321,13 +372,64 @@ export async function createApiApp(): Promise<Express> {
         hasFamilyAccess = fam.valid;
       }
 
+      res.setHeader('Cache-Control', 'no-store');
       res.json({
         authenticated: Boolean(user),
+        hasAuthCookie,
         hasFamilyAccess,
         needsSetup: state.needsSetup,
         supabaseConfigured: state.supabaseConfigured,
         user,
+        ...(authError ? { authError } : {}),
       });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/auth/session', async (req, res) => {
+    try {
+      const { accessToken, rememberMe } = (req.body || {}) as {
+        accessToken?: string;
+        rememberMe?: boolean;
+      };
+      const bearerHeader = req.headers.authorization;
+      const bearerToken =
+        bearerHeader && bearerHeader.startsWith('Bearer ')
+          ? bearerHeader.slice(7).trim()
+          : '';
+      const candidateToken = (accessToken || bearerToken || '').trim();
+
+      if (!candidateToken) {
+        res.status(400).json({ error: 'Access token is required to establish session.' });
+        return;
+      }
+
+      let user: UserProfile | null = null;
+      const localPayload = verifyToken(candidateToken);
+      if (localPayload && ['admin', 'parent', 'family_member'].includes(localPayload.role)) {
+        user = await repository.getUserProfile(localPayload.sub);
+      } else if (isSupabaseBackendConfigured()) {
+        user = await repository.verifySupabaseUserToken(candidateToken);
+      }
+
+      if (!user) {
+        res.status(401).json({ error: 'Session token could not be verified. Please sign in again.' });
+        return;
+      }
+
+      const ttlSeconds = rememberMe === false ? 60 * 60 * 24 * 7 : 60 * 60 * 24 * 30;
+      const sessionToken = signToken(
+        {
+          sub: user.id,
+          email: user.email,
+          fullName: user.full_name,
+          role: user.role,
+        },
+        ttlSeconds
+      );
+      res.cookie(AUTH_COOKIE_NAME, sessionToken, cookieOptions(req, ttlSeconds * 1000));
+      res.json({ token: sessionToken, user });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, Lock, ShieldCheck, KeyRound } from 'lucide-react';
-import { loginAdmin, setAdminToken, setupInitialAdmin } from '../lib/api';
-import { getSupabaseClient } from '../lib/supabase';
+import { loginAdmin, setupInitialAdmin, syncSupabaseSessionCookie } from '../lib/api';
+import { ensureSupabaseClient } from '../lib/supabase';
 import type { UserProfile } from '../types/calendar';
 import { useToast } from './ToastContext';
 
@@ -61,15 +61,14 @@ export function LoginPage({
         setError('Please enter a valid email address.');
         return;
       }
-      const sb = getSupabaseClient();
-      if (!sb) {
-        setError(
-          'Password reset emails require Supabase Auth configuration. Signed-in users can update their password in Account Settings.'
-        );
-        return;
-      }
       setLoading(true);
       try {
+        const sb = await ensureSupabaseClient();
+        if (!sb) {
+          throw new Error(
+            'Password reset emails require Supabase Auth configuration. Signed-in users can update their password in Account Settings.'
+          );
+        }
         const { error: resetErr } = await sb.auth.resetPasswordForEmail(trimmedEmail, {
           redirectTo: `${window.location.origin}/reset-password`,
         });
@@ -93,13 +92,12 @@ export function LoginPage({
         setError('Passwords do not match.');
         return;
       }
-      const sb = getSupabaseClient();
-      if (!sb) {
-        setError('Password recovery requires Supabase Auth configuration.');
-        return;
-      }
       setLoading(true);
       try {
+        const sb = await ensureSupabaseClient();
+        if (!sb) {
+          throw new Error('Password recovery requires Supabase Auth configuration.');
+        }
         const { error: updErr } = await sb.auth.updateUser({ password });
         if (updErr) throw updErr;
         notify('Your password has been updated. Please sign in.', 'success');
@@ -134,30 +132,31 @@ export function LoginPage({
 
     setLoading(true);
     try {
+      const sb = await ensureSupabaseClient();
+
       if (needsSetup) {
         const res = await setupInitialAdmin(trimmedEmail, password, fullName);
+        if (sb) {
+          await sb.auth.signInWithPassword({ email: trimmedEmail, password }).catch(() => null);
+        }
         notify('Administrator studio account created.', 'success');
         await onAuthenticated(res.user);
         return;
       }
 
-      if (supabaseConfigured) {
-        const sb = getSupabaseClient();
-        if (sb) {
-          const { data, error: sbErr } = await sb.auth.signInWithPassword({
-            email: trimmedEmail,
-            password,
-          });
-          if (!sbErr && data.session?.access_token) {
-            setAdminToken(data.session.access_token);
-            const loginRes = await loginAdmin(trimmedEmail, password, rememberMe).catch(() => null);
-            notify('Signed in successfully.', 'success');
-            await onAuthenticated(loginRes?.user);
-            return;
-          }
-          if (sbErr && !sbErr.message.toLowerCase().includes('invalid login')) {
-            throw sbErr;
-          }
+      if (supabaseConfigured && sb) {
+        const { data, error: sbErr } = await sb.auth.signInWithPassword({
+          email: trimmedEmail,
+          password,
+        });
+        if (!sbErr && data.session?.access_token) {
+          const synced = await syncSupabaseSessionCookie(data.session.access_token, rememberMe);
+          notify('Signed in successfully.', 'success');
+          await onAuthenticated(synced.user);
+          return;
+        }
+        if (sbErr && !sbErr.message.toLowerCase().includes('invalid login')) {
+          throw sbErr;
         }
       }
 
