@@ -18,10 +18,11 @@ import {
   logoutAdmin,
   resetAdminDay,
   setAdminToken,
+  syncSupabaseSessionCookie,
   unlockWithFamilyPassword,
   verifyFamilyInvite,
 } from './lib/api';
-import { getSupabaseClient, initSupabaseClient } from './lib/supabase';
+import { ensureSupabaseClient, getSupabaseClient } from './lib/supabase';
 import { musicBox } from './lib/audio';
 import { ToastProvider, useToast } from './components/ToastContext';
 import { Snowfall } from './components/Snowfall';
@@ -145,6 +146,8 @@ function AppContent() {
   // Auth & Admin state
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [intendedAdminTab, setIntendedAdminTab] = useState<AdminTab>(initialLoc.adminTab);
   const [adminMobileOpen, setAdminMobileOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [adminStats, setAdminStats] = useState<DashboardStats | null>(null);
@@ -218,16 +221,46 @@ function AppContent() {
 
   const checkAuthAndInit = useCallback(async () => {
     setAuthChecking(true);
+    setAuthError(null);
     try {
-      await initSupabaseClient();
-      const sb = getSupabaseClient();
+      const sb = await ensureSupabaseClient();
+      let sbAccessToken: string | null = null;
       if (sb) {
         const { data } = await sb.auth.getSession();
-        if (data.session?.access_token) {
-          setAdminToken(data.session.access_token);
+        sbAccessToken = data.session?.access_token || null;
+        if (sbAccessToken) {
+          setAdminToken(sbAccessToken);
         }
       }
-      const status = await fetchAuthStatus();
+
+      let status = await fetchAuthStatus();
+      if (status.authError) {
+        setAuthError(status.authError);
+      }
+
+      // If browser Supabase session exists but HTTP-only cookie is missing or expired, sync cookie
+      if (sbAccessToken && (!status.authenticated || !status.hasAuthCookie)) {
+        try {
+          const synced = await syncSupabaseSessionCookie(sbAccessToken, true);
+          status = {
+            ...status,
+            authenticated: true,
+            hasAuthCookie: true,
+            hasFamilyAccess:
+              synced.user.role === 'admin' || synced.user.role === 'parent'
+                ? true
+                : status.hasFamilyAccess,
+            user: synced.user,
+            authError: undefined,
+          };
+          setAuthError(null);
+        } catch (syncErr) {
+          if (!status.authenticated) {
+            setAuthError((syncErr as Error).message);
+          }
+        }
+      }
+
       setAuthStatus(status);
       if (
         status.authenticated &&
@@ -236,7 +269,8 @@ function AppContent() {
         await loadAdminOverview();
       }
       return status;
-    } catch {
+    } catch (err) {
+      setAuthError((err as Error).message || 'Unable to verify authentication session.');
       return null;
     } finally {
       setAuthChecking(false);
@@ -264,6 +298,70 @@ function AppContent() {
     }
     void checkAuthAndInit();
   }, [checkAuthAndInit, loadPublic, notify]);
+
+  // Subscribe to Supabase auth token refreshes, sign-outs, and password recovery links
+  useEffect(() => {
+    let active = true;
+    let unsubscribe: (() => void) | null = null;
+    void ensureSupabaseClient().then((sb) => {
+      if (!active || !sb) return;
+      const { data } = sb.auth.onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          navigate('reset-password');
+          return;
+        }
+        if (event === 'TOKEN_REFRESHED' && session?.access_token) {
+          void syncSupabaseSessionCookie(session.access_token, true)
+            .then(() => fetchAuthStatus())
+            .then((status) => {
+              if (active) {
+                setAuthStatus(status);
+                setAuthError(status.authError || null);
+              }
+            })
+            .catch(() => {});
+        } else if (event === 'SIGNED_OUT') {
+          setAdminToken(null);
+        }
+      });
+      unsubscribe = () => data.subscription.unsubscribe();
+    });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [navigate]);
+
+  // Loop-free authentication & role redirects
+  useEffect(() => {
+    if (authChecking || authError) return;
+
+    if ((route === 'login' || route === 'signup') && authStatus?.authenticated && authStatus.user) {
+      if (authStatus.user.role === 'admin' || authStatus.user.role === 'parent') {
+        const targetTab = intendedAdminTab || 'overview';
+        setAdminTab(targetTab);
+        setRoute('admin');
+        const targetPath = buildPathForRoute('admin', targetTab);
+        if (window.location.pathname !== targetPath) {
+          window.history.replaceState({}, '', targetPath);
+        }
+      } else {
+        setRoute('calendar');
+        if (window.location.pathname !== '/calendar') {
+          window.history.replaceState({}, '', '/calendar');
+        }
+      }
+      return;
+    }
+
+    if (route === 'admin' && (!authStatus?.authenticated || !authStatus.user)) {
+      setIntendedAdminTab(adminTab);
+      setRoute('login');
+      if (window.location.pathname !== '/login') {
+        window.history.replaceState({}, '', '/login');
+      }
+    }
+  }, [adminTab, authChecking, authError, authStatus, intendedAdminTab, route]);
 
   const markDoorOpened = (dayNumber: number) => {
     setOpenedDoors((prev) => {
@@ -323,9 +421,9 @@ function AppContent() {
   const handlePostAuthRedirect = async (authenticatedUser?: UserProfile) => {
     const freshStatus = await checkAuthAndInit();
     await loadPublic();
-    const role = authenticatedUser?.role || freshStatus?.user?.role;
+    const role = freshStatus?.user?.role || authenticatedUser?.role;
     if (role === 'admin' || role === 'parent') {
-      navigate('admin', 'overview');
+      navigate('admin', intendedAdminTab || 'overview');
     } else {
       navigate('calendar');
     }
@@ -393,6 +491,15 @@ function AppContent() {
     route === 'forgot-password' ||
     route === 'reset-password'
   ) {
+    if (authChecking && route === 'login') {
+      return (
+        <div className="min-h-screen bg-[#FAF8F3] flex items-center justify-center px-4">
+          <p className="font-serif-display text-2xl text-[#7B7065]">
+            Checking session...
+          </p>
+        </div>
+      );
+    }
     const authMode: AuthPageMode =
       route === 'forgot-password'
         ? 'forgot'
@@ -443,6 +550,38 @@ function AppContent() {
           <p className="font-serif-display text-2xl text-[#7B7065]">
             Loading Parent Studio...
           </p>
+        </div>
+      );
+    }
+
+    if (authError) {
+      return (
+        <div className="min-h-screen bg-[#FAF8F3] flex items-center justify-center px-4">
+          <div className="max-w-md w-full bg-white border border-[#E8DED0] rounded-3xl p-8 text-center shadow-[0_18px_45px_-22px_rgba(81,72,63,0.18)]">
+            <h1 className="font-serif-display text-3xl text-[#51483F]">
+              Unable to Verify Session
+            </h1>
+            <p className="mt-2 text-sm text-[#7B7065] leading-relaxed">{authError}</p>
+            <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
+              <button
+                type="button"
+                onClick={() => void checkAuthAndInit()}
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors"
+              >
+                Retry Verification
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthError(null);
+                  navigate('login');
+                }}
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-[#51483F] text-sm font-medium hover:bg-[#F3EDE2] transition-colors"
+              >
+                Go to Sign In
+              </button>
+            </div>
+          </div>
         </div>
       );
     }
