@@ -233,7 +233,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
                 value={form.baby_name}
                 onChange={(e) => setForm({ ...form, baby_name: e.target.value })}
                 placeholder="e.g. Clara"
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F]"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
 
@@ -245,7 +245,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
                 type="text"
                 value={form.calendar_title}
                 onChange={(e) => setForm({ ...form, calendar_title: e.target.value })}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F]"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
 
@@ -259,7 +259,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
                 max={2100}
                 value={form.calendar_year}
                 onChange={(e) => setForm({ ...form, calendar_year: Number(e.target.value) })}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] tabular-nums"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] tabular-nums"
               />
             </div>
 
@@ -270,7 +270,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
               <select
                 value={form.timezone}
                 onChange={(e) => setForm({ ...form, timezone: e.target.value })}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F]"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               >
                 {TIMEZONE_OPTIONS.map((tz) => (
                   <option key={tz} value={tz}>
@@ -288,7 +288,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
                 type="date"
                 value={form.start_date}
                 onChange={(e) => setForm({ ...form, start_date: e.target.value })}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F]"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
 
@@ -300,7 +300,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
                 type="date"
                 value={form.end_date}
                 onChange={(e) => setForm({ ...form, end_date: e.target.value })}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F]"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
 
@@ -314,7 +314,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
                 max={31}
                 value={form.total_days}
                 onChange={(e) => setForm({ ...form, total_days: Number(e.target.value) })}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] tabular-nums"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] tabular-nums"
               />
             </div>
           </div>
@@ -328,7 +328,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
                 type="text"
                 value={form.hero_title}
                 onChange={(e) => setForm({ ...form, hero_title: e.target.value })}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F]"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
             <div>
@@ -339,7 +339,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
                 type="text"
                 value={form.hero_subtitle}
                 onChange={(e) => setForm({ ...form, hero_subtitle: e.target.value })}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F]"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
           </div>
@@ -362,7 +362,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
                 key={toggle.key}
                 className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] cursor-pointer min-h-[48px]"
               >
-                <span className="text-sm text-[#51483F]">{toggle.label}</span>
+                <span className="text-base sm:text-sm text-[#51483F]">{toggle.label}</span>
                 <input
                   type="checkbox"
                   checked={Boolean(form[toggle.key as keyof typeof form])}
@@ -433,7 +433,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
                 value={form.new_family_password}
                 onChange={(e) => setForm({ ...form, new_family_password: e.target.value })}
                 placeholder="Enter shared family passphrase"
-                className="w-full max-w-md min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F]"
+                className="w-full max-w-md min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
           )}
@@ -468,7 +468,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
             value={inviteLabel}
             onChange={(e) => setInviteLabel(e.target.value)}
             placeholder="Label (e.g. Grandma & Grandpa)"
-            className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F]"
+            className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
           />
           <button
             type="button"
@@ -552,7 +552,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
             onChange={(e) => setCurrentAdminPw(e.target.value)}
             placeholder="Current password"
             autoComplete="current-password"
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F]"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
           />
           <input
             type="password"
@@ -560,7 +560,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
             onChange={(e) => setNewAdminPw(e.target.value)}
             placeholder="New password (min 8 chars)"
             autoComplete="new-password"
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F]"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
           />
         </div>
 

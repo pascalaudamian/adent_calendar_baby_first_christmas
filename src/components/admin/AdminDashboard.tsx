@@ -58,11 +58,13 @@ export function AdminDashboard({
       </div>
 
       {/* Metrics Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-        {metrics.map((m) => (
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+        {metrics.map((m, idx) => (
           <div
             key={m.label}
-            className="bg-white border border-[#E8DED0] rounded-2xl p-5"
+            className={`bg-white border border-[#E8DED0] rounded-2xl p-4 sm:p-5 ${
+              idx === metrics.length - 1 ? 'col-span-2 sm:col-span-1' : ''
+            }`}
           >
             <p className="text-xs text-[#7B7065]">{m.label}</p>
             <p className="mt-2 font-serif-display text-3xl font-medium text-[#51483F] tabular-nums">

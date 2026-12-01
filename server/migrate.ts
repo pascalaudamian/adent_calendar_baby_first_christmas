@@ -1,0 +1,69 @@
+import fs from 'fs';
+import path from 'path';
+import { Client } from 'pg';
+
+function resolvePostgresConnectionString(): string | null {
+  const candidates = [
+    process.env.ADVENT_POSTGRES_URL_NON_POOLING,
+    process.env.ADVENT_POSTGRES_URL,
+    process.env.ADVENT_POSTGRES_PRISMA_URL,
+    process.env.DATABASE_URL,
+  ];
+  for (const c of candidates) {
+    if (c && c.trim().length > 0) {
+      return c.trim();
+    }
+  }
+  const host = (process.env.ADVENT_POSTGRES_POOLER_HOST || process.env.ADVENT_POSTGRES_HOST || '').trim();
+  const password = (process.env.ADVENT_POSTGRES_PASSWORD || '').trim();
+  const user = (process.env.ADVENT_POSTGRES_USER || 'postgres').trim();
+  const database = (process.env.ADVENT_POSTGRES_DATABASE || 'postgres').trim();
+  if (host && password) {
+    return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:5432/${encodeURIComponent(database)}?sslmode=require`;
+  }
+  return null;
+}
+
+export async function ensureSupabaseSchemaMigrated(): Promise<void> {
+  const connStr = resolvePostgresConnectionString();
+  if (!connStr) return;
+
+  const client = new Client({
+    connectionString: connStr,
+    ssl: { rejectUnauthorized: false },
+    connectionTimeoutMillis: 8000,
+  });
+
+  try {
+    await client.connect();
+
+    const check = await client.query<{
+      calendars_tbl: string | null;
+      calendar_view: string | null;
+    }>(`
+      SELECT
+        to_regclass('public.calendars')::text AS calendars_tbl,
+        to_regclass('public.public_calendar_view')::text AS calendar_view
+    `);
+
+    const row = check.rows[0];
+    if (!row?.calendars_tbl || !row?.calendar_view) {
+      const migrationPath = path.resolve(
+        process.cwd(),
+        'supabase',
+        'migrations',
+        '004_complete_schema_and_sync.sql'
+      );
+      if (fs.existsSync(migrationPath)) {
+        const sql = fs.readFileSync(migrationPath, 'utf8');
+        await client.query(sql);
+        await client.query(`NOTIFY pgrst, 'reload schema';`);
+        console.log('Supabase SQL schema & 24-day calendar seed applied.');
+      }
+    }
+  } catch (err) {
+    console.warn('Postgres auto-migration skipped or failed:', (err as Error).message);
+  } finally {
+    await client.end().catch(() => {});
+  }
+}

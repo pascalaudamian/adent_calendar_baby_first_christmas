@@ -58,7 +58,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
       {/* Toast Stack */}
       <div
-        className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2.5rem)] pointer-events-none"
+        className="fixed bottom-4 inset-x-4 sm:inset-x-auto sm:bottom-5 sm:right-5 z-50 flex flex-col gap-2.5 sm:max-w-sm sm:w-full pointer-events-none pb-safe sm:pb-0"
         aria-live="polite"
       >
         {toasts.map((toast) => (

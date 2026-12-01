@@ -49,29 +49,33 @@ function ensureLocalDirs(): void {
 }
 
 function getSupabaseAdminClient(): SupabaseClient | null {
-  const projectRef = process.env.ADVENT_SUPABASE_PROJECT_REF || process.env.ADVENT_SUPABASE_PROJECT_REF_2;
   const url = (
-    process.env.SUPABASE_URL ||
-    process.env.ADVENT_SUPABASE_URL ||
-    process.env.ADVENT_SUPABASE_URL_2 ||
     process.env.NEXT_PUBLIC_ADVENT_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
     process.env.VITE_SUPABASE_URL ||
-    process.env.ADVENT_SUPABASE_PROJECT_REF_2 && `https://${process.env.ADVENT_SUPABASE_PROJECT_REF_2}.supabase.co` ||
-    projectRef && `https://${projectRef}.supabase.co` ||
     ''
   ).trim();
   const serviceKey = (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.ADVENT_SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.ADVENT_SUPABASE_SERVICE_ROLE_KEY_2 ||
     process.env.ADVENT_SUPABASE_SECRET_KEY ||
-    process.env.ADVENT_SUPABASE_SECRET_KEY_2 ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
     ''
   ).trim();
   if (!url || !serviceKey) return null;
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+}
+
+async function ensurePrivateStorageBucket(sb: SupabaseClient, bucket: string): Promise<void> {
+  const { data } = await sb.storage.getBucket(bucket);
+  if (!data) {
+    await sb.storage.createBucket(bucket, {
+      public: false,
+      fileSizeLimit: 15728640,
+      allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    });
+  }
 }
 
 export function isSupabaseBackendConfigured(): boolean {
@@ -201,9 +205,19 @@ export class CalendarRepository {
     const envPassword = process.env.ADMIN_PASSWORD?.trim();
     const envAdminConfigured = Boolean(envEmail && envPassword);
 
-    if (supabaseConfigured) {
-      return { needsSetup: false, supabaseConfigured: true, envAdminConfigured };
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      if (envAdminConfigured) {
+        return { needsSetup: false, supabaseConfigured: true, envAdminConfigured: true };
+      }
+      const { count, error } = await sb
+        .from('profiles')
+        .select('id', { count: 'exact', head: true })
+        .eq('role', 'admin');
+      const needsSetup = !error && (count ?? 0) === 0;
+      return { needsSetup, supabaseConfigured: true, envAdminConfigured: false };
     }
+
     const db = readLocalDb();
     const needsSetup = !envAdminConfigured && db.admin === null;
     return { needsSetup, supabaseConfigured: false, envAdminConfigured };
@@ -215,13 +229,43 @@ export class CalendarRepository {
     if (envEmail && envPassword) {
       throw new Error('Admin credentials are already configured via environment variables');
     }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const { count } = await sb
+        .from('profiles')
+        .select('id', { count: 'exact', head: true })
+        .eq('role', 'admin');
+      if ((count ?? 0) > 0) {
+        throw new Error('Initial administrator account has already been claimed');
+      }
+      const { data: created, error: createErr } = await sb.auth.admin.createUser({
+        email: normalizedEmail,
+        password,
+        email_confirm: true,
+      });
+      if (createErr || !created.user) {
+        throw new Error(createErr?.message || 'Failed to create Supabase admin user');
+      }
+      const { error: profErr } = await sb.from('profiles').upsert({
+        id: created.user.id,
+        email: normalizedEmail,
+        role: 'admin',
+      });
+      if (profErr) {
+        throw new Error(profErr.message);
+      }
+      return { id: created.user.id, email: normalizedEmail, role: 'admin' };
+    }
+
     const db = readLocalDb();
     if (db.admin !== null) {
       throw new Error('Initial administrator account has already been claimed');
     }
     const admin: InternalAdminRecord = {
       id: crypto.randomUUID(),
-      email: email.trim().toLowerCase(),
+      email: normalizedEmail,
       password_hash: hashSecret(password),
       role: 'admin',
       created_at: new Date().toISOString(),
@@ -242,6 +286,22 @@ export class CalendarRepository {
         return { id: 'env-admin', email: envEmail, role: 'admin' };
       }
       return null;
+    }
+
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const { data, error } = await sb.auth.signInWithPassword({
+        email: normalizedEmail,
+        password,
+      });
+      if (error || !data.user) return null;
+      const { data: profile } = await sb
+        .from('profiles')
+        .select('id, email, role')
+        .eq('id', data.user.id)
+        .single();
+      if (!profile || profile.role !== 'admin') return null;
+      return { id: profile.id, email: profile.email, role: 'admin' };
     }
 
     const db = readLocalDb();
@@ -269,6 +329,27 @@ export class CalendarRepository {
     if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
       throw new Error('Admin password is managed by environment secrets');
     }
+
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const { data: profile } = await sb
+        .from('profiles')
+        .select('id, email')
+        .eq('id', adminId)
+        .single();
+      if (!profile) throw new Error('Admin account not found');
+      const { error: verifyErr } = await sb.auth.signInWithPassword({
+        email: profile.email,
+        password: currentPassword,
+      });
+      if (verifyErr) throw new Error('Current password is incorrect');
+      const { error: updErr } = await sb.auth.admin.updateUserById(adminId, {
+        password: newPassword,
+      });
+      if (updErr) throw new Error(updErr.message);
+      return;
+    }
+
     const db = readLocalDb();
     if (!db.admin || db.admin.id !== adminId) {
       throw new Error('Admin account not found');
@@ -317,7 +398,13 @@ export class CalendarRepository {
       .single();
 
     if (error || !inserted) {
-      throw new Error(error?.message || 'Failed to initialize calendar in Supabase');
+      const msg = error?.message || 'Failed to initialize calendar in Supabase';
+      if (msg.includes('schema cache') || msg.includes('does not exist')) {
+        throw new Error(
+          'Supabase database tables are not created yet. Run supabase/migrations/004_complete_schema_and_sync.sql in your Supabase SQL Editor, or add ADVENT_POSTGRES_URL_NON_POOLING to Secrets for automatic migration.'
+        );
+      }
+      throw new Error(msg);
     }
 
     const dayRows = days.map((d) => ({
@@ -566,6 +653,7 @@ export class CalendarRepository {
       if (!target) throw new Error('Calendar day not found');
 
       const bucket = getStorageBucketName();
+      await ensurePrivateStorageBucket(sb, bucket);
       const { error: up1 } = await sb.storage.from(bucket).upload(fullStoragePath, fullBuffer, {
         contentType: 'image/jpeg',
         upsert: false,
@@ -784,15 +872,26 @@ export class CalendarRepository {
 
       // Recompute day schedule if start_date or total_days changed
       const targetStart = (updated as InternalCalendarRecord).start_date;
-      const targetTotal = (updated as InternalCalendarRecord).total_days;
-      if (input.start_date && input.start_date !== cal.start_date) {
+      const targetTotal = Math.min(31, Math.max(1, (updated as InternalCalendarRecord).total_days));
+      if (
+        (input.start_date && input.start_date !== cal.start_date) ||
+        (input.total_days !== undefined && input.total_days !== cal.total_days)
+      ) {
         for (let d = 1; d <= targetTotal; d++) {
-          await sb
-            .from('calendar_days')
-            .update({ scheduled_date: computeScheduledDate(targetStart, d) })
-            .eq('calendar_id', cal.id)
-            .eq('day_number', d);
+          await sb.from('calendar_days').upsert(
+            {
+              calendar_id: cal.id,
+              day_number: d,
+              scheduled_date: computeScheduledDate(targetStart, d),
+            },
+            { onConflict: 'calendar_id,day_number' }
+          );
         }
+        await sb
+          .from('calendar_days')
+          .delete()
+          .eq('calendar_id', cal.id)
+          .gt('day_number', targetTotal);
       }
 
       const { family_password_hash, ...rest } = updated as InternalCalendarRecord;

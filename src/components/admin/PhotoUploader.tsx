@@ -265,7 +265,7 @@ export function PhotoUploader({ days, onUploaded }: PhotoUploaderProps) {
                       value={item.dayNumber}
                       disabled={item.state === 'uploading' || item.state === 'done'}
                       onChange={(e) => updateItem(item.id, { dayNumber: Number(e.target.value) })}
-                      className="w-full min-h-[40px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs font-medium text-[#51483F]"
+                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-xs font-medium text-[#51483F]"
                     >
                       {days.map((d) => (
                         <option key={d.day_number} value={d.day_number}>
@@ -285,7 +285,7 @@ export function PhotoUploader({ days, onUploaded }: PhotoUploaderProps) {
                       disabled={item.state === 'uploading' || item.state === 'done'}
                       onChange={(e) => updateItem(item.id, { photoTitle: e.target.value })}
                       placeholder="Cozy morning"
-                      className="w-full min-h-[40px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-xs text-[#51483F]"
                     />
                   </div>
 
@@ -299,11 +299,11 @@ export function PhotoUploader({ days, onUploaded }: PhotoUploaderProps) {
                       disabled={item.state === 'uploading' || item.state === 'done'}
                       onChange={(e) => updateItem(item.id, { message: e.target.value })}
                       placeholder="We love you..."
-                      className="w-full min-h-[40px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-xs text-[#51483F]"
                     />
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-5">
+                  <div className="flex items-center justify-between gap-2 sm:pt-5">
                     {item.state === 'done' ? (
                       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
                         <CheckCircle2 className="w-4 h-4" />
@@ -312,7 +312,7 @@ export function PhotoUploader({ days, onUploaded }: PhotoUploaderProps) {
                     ) : item.state === 'error' ? (
                       <span className="inline-flex items-center gap-1.5 text-xs text-rose-700">
                         <AlertCircle className="w-4 h-4 shrink-0" />
-                        <span className="truncate max-w-[140px]">{item.errorMessage}</span>
+                        <span className="truncate max-w-[160px]">{item.errorMessage}</span>
                       </span>
                     ) : item.state === 'uploading' ? (
                       <div className="flex-1">
@@ -337,7 +337,7 @@ export function PhotoUploader({ days, onUploaded }: PhotoUploaderProps) {
                         type="button"
                         onClick={() => removeItem(item.id)}
                         aria-label="Remove from upload queue"
-                        className="min-h-[36px] min-w-[36px] rounded-lg flex items-center justify-center text-[#7B7065] hover:text-rose-700"
+                        className="min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center text-[#7B7065] hover:text-rose-700"
                       >
                         <X className="w-4 h-4" />
                       </button>

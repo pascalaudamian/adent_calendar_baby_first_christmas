@@ -9,6 +9,7 @@ import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import type { AccessMode, DayStatus, PublicCalendarDay, PublicCalendarResponse } from './src/types/calendar.ts';
 import { signToken, verifyMediaSignature, verifyToken, type TokenPayload } from './server/security.ts';
+import { ensureSupabaseSchemaMigrated } from './server/migrate.ts';
 import { isSupabaseBackendConfigured, repository, resolveSafeUploadPath } from './server/store.ts';
 import { getTodayInTimezone, isDateUnlocked, isTodayInTimezone } from './server/timezone.ts';
 
@@ -101,6 +102,7 @@ async function requireAdmin(req: AuthenticatedRequest, res: Response, next: Next
 }
 
 async function startServer(): Promise<void> {
+  await ensureSupabaseSchemaMigrated();
   const app = express();
   app.set('trust proxy', 1);
 
@@ -138,6 +140,22 @@ async function startServer(): Promise<void> {
       storage: isSupabaseBackendConfigured() ? 'supabase' : 'local',
       serverTime: new Date().toISOString(),
     });
+  });
+
+  app.get('/api/config/public', (_req, res) => {
+    const supabaseUrl = (
+      process.env.NEXT_PUBLIC_ADVENT_SUPABASE_URL ||
+      process.env.SUPABASE_URL ||
+      process.env.VITE_SUPABASE_URL ||
+      ''
+    ).trim();
+    const supabaseAnonKey = (
+      process.env.NEXT_PUBLIC_ADVENT_SUPABASE_ANON_KEY ||
+      process.env.ADVENT_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      ''
+    ).trim();
+    res.json({ supabaseUrl, supabaseAnonKey });
   });
 
   // ---------------------------------------------------------------------------

@@ -112,14 +112,14 @@ export function MessagesManager({ days, onDayUpdated }: MessagesManagerProps) {
                   value={entry.title}
                   onChange={(e) => handleFieldChange(day.day_number, 'title', e.target.value)}
                   placeholder="Optional title (e.g. Morning by the Tree)"
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
                 />
                 <input
                   type="text"
                   value={entry.caption}
                   onChange={(e) => handleFieldChange(day.day_number, 'caption', e.target.value)}
                   placeholder="Optional Polaroid caption"
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
                 />
               </div>
 
@@ -128,7 +128,7 @@ export function MessagesManager({ days, onDayUpdated }: MessagesManagerProps) {
                 value={entry.message}
                 onChange={(e) => handleFieldChange(day.day_number, 'message', e.target.value)}
                 placeholder="Your little smile makes every day brighter. We love you more than words can say."
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
               />
             </div>
           );

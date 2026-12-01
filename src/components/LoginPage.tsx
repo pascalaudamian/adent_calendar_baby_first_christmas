@@ -157,7 +157,7 @@ export function LoginPage({
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="parent@family.com"
                 autoComplete="email"
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
               />
             </div>
 
@@ -177,7 +177,7 @@ export function LoginPage({
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={needsSetup ? 'Minimum 8 characters' : 'Enter your password'}
                   autoComplete={needsSetup ? 'new-password' : 'current-password'}
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
                 />
               </div>
             )}
@@ -198,7 +198,7 @@ export function LoginPage({
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter password"
                   autoComplete="new-password"
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
                 />
               </div>
             )}

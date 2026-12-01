@@ -30,8 +30,8 @@ export function HeroSection({
   const [imgError, setImgError] = useState(false);
 
   return (
-    <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-12 sm:pt-12 sm:pb-16">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
+    <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-10 sm:pt-12 sm:pb-16">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 lg:gap-12 items-stretch">
         {/* Left Column: Editorial Hierarchy */}
         <div className="lg:col-span-6 flex flex-col justify-center">
           <div className="flex items-center gap-2 text-xs sm:text-sm text-[#A98B68] font-medium tracking-wide">
@@ -41,34 +41,34 @@ export function HeroSection({
           </div>
 
           {babyName.trim() && (
-            <p className="mt-2 font-handwritten text-2xl sm:text-3xl text-[#A98B68]">
+            <p className="mt-1.5 font-handwritten text-2xl sm:text-3xl text-[#A98B68]">
               For {babyName.trim()}
             </p>
           )}
 
           <h1
-            className="mt-3 font-serif-display text-4xl sm:text-5xl lg:text-[3.5rem] font-medium text-[#51483F] leading-[1.08] tracking-tight"
+            className="mt-2.5 font-serif-display text-[2.25rem] sm:text-5xl lg:text-[3.5rem] font-medium text-[#51483F] leading-[1.08] tracking-tight"
             style={{ textWrap: 'balance' }}
           >
             {heroTitle || 'A Little Surprise Every Day'}
           </h1>
 
-          <p className="mt-4 text-base sm:text-lg text-[#7B7065] leading-relaxed max-w-xl">
+          <p className="mt-3 sm:mt-4 text-sm sm:text-lg text-[#7B7065] leading-relaxed max-w-xl">
             {heroSubtitle || '24 days. 24 little memories. One beautiful story.'}
           </p>
 
           {countdownVisible && (
-            <div className="mt-7">
+            <div className="mt-5 sm:mt-7">
               <CountdownTimer year={calendarYear} timezone={timezone} />
             </div>
           )}
 
-          <div className="mt-8 flex flex-wrap items-center gap-3.5">
+          <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
             {todayAvailableNumber ? (
               <button
                 type="button"
                 onClick={onOpenToday}
-                className="min-h-[48px] px-6 py-3 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors shadow-sm flex items-center gap-2.5 whitespace-nowrap"
+                className="w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] active:scale-[0.99] text-white text-sm font-medium transition-all shadow-sm flex items-center justify-center gap-2.5 whitespace-nowrap"
               >
                 <Sparkles className="w-4 h-4 shrink-0" />
                 <span>Open Day {todayAvailableNumber}</span>
@@ -77,7 +77,7 @@ export function HeroSection({
               <button
                 type="button"
                 onClick={onExploreCalendar}
-                className="min-h-[48px] px-6 py-3 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors shadow-sm flex items-center gap-2.5 whitespace-nowrap"
+                className="w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] active:scale-[0.99] text-white text-sm font-medium transition-all shadow-sm flex items-center justify-center gap-2.5 whitespace-nowrap"
               >
                 <span>Explore the 24 Doors</span>
                 <ArrowDown className="w-4 h-4 shrink-0" />
@@ -88,7 +88,7 @@ export function HeroSection({
 
         {/* Right Column: Editorial Keepsake Image */}
         <div className="lg:col-span-6 flex">
-          <div className="relative w-full rounded-3xl overflow-hidden bg-[#E8DED0]/45 border border-[#E8DED0] shadow-[0_18px_45px_-20px_rgba(81,72,63,0.22)] min-h-[280px] sm:min-h-[360px] lg:h-full">
+          <div className="relative w-full rounded-2xl sm:rounded-3xl overflow-hidden bg-[#E8DED0]/45 border border-[#E8DED0] shadow-[0_18px_45px_-20px_rgba(81,72,63,0.22)] aspect-[16/11] sm:aspect-[4/3] lg:aspect-auto lg:min-h-[380px] lg:h-full">
             {!imgError ? (
               <img
                 src={HERO_IMAGE}
@@ -122,7 +122,7 @@ export function HeroSection({
                 </p>
               </div>
             )}
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#51483F]/65 via-[#51483F]/20 to-transparent p-5 sm:p-6">
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#51483F]/65 via-[#51483F]/20 to-transparent p-4 sm:p-6">
               <p className="font-handwritten text-xl sm:text-2xl text-white/95">
                 Twenty-four mornings wrapped in love
               </p>

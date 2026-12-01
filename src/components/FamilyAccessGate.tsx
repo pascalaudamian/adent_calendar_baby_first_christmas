@@ -100,7 +100,7 @@ export function FamilyAccessGate({
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter passphrase"
                   autoComplete="current-password"
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
                 />
               </div>
 

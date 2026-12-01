@@ -4,7 +4,11 @@ import crypto from 'crypto';
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSigningSecret(): string {
-  return process.env.SESSION_SECRET?.trim() || EPHEMERAL_SECRET;
+  return (
+    process.env.SESSION_SECRET?.trim() ||
+    process.env.ADVENT_SUPABASE_JWT_SECRET?.trim() ||
+    EPHEMERAL_SECRET
+  );
 }
 
 export function hashSecret(plain: string): string {

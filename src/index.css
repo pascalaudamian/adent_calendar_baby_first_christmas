@@ -16,6 +16,12 @@
     font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: #FAF8F3;
     color: #51483F;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button, a, select, input, textarea {
+    touch-action: manipulation;
   }
 
   h1, h2, h3, .font-serif-display {
@@ -25,6 +31,10 @@
   .font-handwritten {
     font-family: "Caveat", cursive;
   }
+}
+
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 
 /* Subtle golden glow for today's unlocked door */

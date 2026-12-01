@@ -315,7 +315,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
         </div>
 
         {/* Right: Copy, Schedule & Publication Actions */}
-        <div className="lg:col-span-7 bg-white border border-[#E8DED0] rounded-2xl p-6 space-y-5">
+        <div className="lg:col-span-7 bg-white border border-[#E8DED0] rounded-2xl p-5 sm:p-6 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label
@@ -329,7 +329,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
                 type="date"
                 value={scheduledDate}
                 onChange={(e) => setScheduledDate(e.target.value)}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
               />
             </div>
 
@@ -344,7 +344,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
                 id="editor-status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as DayStatus)}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
               >
                 <option value="empty">Empty</option>
                 <option value="draft">Draft</option>
@@ -367,7 +367,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
               value={photoTitle}
               onChange={(e) => setPhotoTitle(e.target.value)}
               placeholder="First Morning by the Tree"
-              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
             />
           </div>
 
@@ -384,7 +384,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder="Your little smile makes every day brighter. We love you more than words can say."
-              className="w-full px-4 py-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477] leading-relaxed"
+              className="w-full px-4 py-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477] leading-relaxed"
             />
           </div>
 
@@ -401,16 +401,16 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
               placeholder="3 months old · Cozy cashmere morning"
-              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
             />
           </div>
 
-          <div className="pt-4 border-t border-[#E8DED0] flex flex-wrap items-center gap-3">
+          <div className="pt-4 border-t border-[#E8DED0] grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-3">
             <button
               type="button"
               disabled={saving}
               onClick={() => handleSave('draft')}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] hover:border-[#C4A477] text-sm font-medium text-[#51483F] transition-colors disabled:opacity-50"
+              className="min-h-[46px] px-5 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] hover:border-[#C4A477] text-sm font-medium text-[#51483F] transition-colors disabled:opacity-50"
             >
               Save Draft
             </button>
@@ -418,7 +418,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
               type="button"
               disabled={saving}
               onClick={() => handleSave('scheduled')}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white border border-[#C4A477] text-sm font-medium text-[#A98B68] hover:bg-[#FAF8F3] transition-colors disabled:opacity-50"
+              className="min-h-[46px] px-5 py-2.5 rounded-xl bg-white border border-[#C4A477] text-sm font-medium text-[#A98B68] hover:bg-[#FAF8F3] transition-colors disabled:opacity-50"
             >
               Schedule
             </button>
@@ -426,7 +426,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
               type="button"
               disabled={saving}
               onClick={() => handleSave('published')}
-              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors flex items-center gap-2 disabled:opacity-50"
+              className="col-span-2 sm:col-span-1 min-h-[46px] px-6 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <Check className="w-4 h-4" />
               <span>{saving ? 'Saving...' : 'Publish'}</span>

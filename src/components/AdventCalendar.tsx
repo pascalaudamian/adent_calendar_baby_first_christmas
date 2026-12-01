@@ -33,16 +33,16 @@ export function AdventCalendar({
       </div>
 
       {loading ? (
-        <div className="mt-8 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-3.5 sm:gap-5">
+        <div className="mt-6 sm:mt-8 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 sm:gap-4 lg:gap-5">
           {Array.from({ length: 24 }, (_, idx) => (
             <div
               key={idx}
-              className="min-h-[124px] sm:min-h-[148px] rounded-2xl bg-[#E8DED0]/40 animate-pulse"
+              className="min-h-[108px] sm:min-h-[148px] rounded-2xl bg-[#E8DED0]/40 animate-pulse"
             />
           ))}
         </div>
       ) : (
-        <div className="mt-8 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-3.5 sm:gap-5">
+        <div className="mt-6 sm:mt-8 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 sm:gap-4 lg:gap-5">
           {days.map((day) => (
             <CalendarDoor
               key={day.day_number}

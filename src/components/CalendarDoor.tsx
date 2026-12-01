@@ -89,14 +89,14 @@ export function CalendarDoor({ day, isOpenedLocally, onSelect }: CalendarDoorPro
           ? `Open Day ${day.day_number} memory`
           : `Day ${day.day_number}, waiting for today's surprise`
       }
-      className={`group relative flex flex-col justify-between p-3.5 sm:p-4 rounded-2xl min-h-[124px] sm:min-h-[148px] text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C4A477] ${
+      className={`group relative flex flex-col justify-between p-3 sm:p-4 rounded-2xl min-h-[108px] sm:min-h-[148px] text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C4A477] ${
         isLockedFuture
           ? 'bg-[#E8DED0]/40 border border-[#E8DED0] text-[#7B7065]/75 cursor-not-allowed'
           : isToday && isAvailable
-          ? 'bg-white border border-[#C4A477] today-door-glow hover:-translate-y-1 active:scale-[0.98] cursor-pointer'
+          ? 'bg-white border border-[#C4A477] today-door-glow hover:-translate-y-1 active:scale-[0.97] cursor-pointer'
           : isAvailable
-          ? 'bg-white border border-[#E8DED0] hover:border-[#C4A477] hover:-translate-y-1 hover:shadow-[0_12px_28px_-14px_rgba(81,72,63,0.22)] active:scale-[0.98] cursor-pointer'
-          : 'bg-[#FAF8F3] border border-dashed border-[#C4A477]/50 hover:border-[#C4A477] cursor-pointer'
+          ? 'bg-white border border-[#E8DED0] hover:border-[#C4A477] hover:-translate-y-1 hover:shadow-[0_12px_28px_-14px_rgba(81,72,63,0.22)] active:scale-[0.97] cursor-pointer'
+          : 'bg-[#FAF8F3] border border-dashed border-[#C4A477]/50 hover:border-[#C4A477] active:scale-[0.97] cursor-pointer'
       }`}
     >
       {/* Delicate champagne ribbon hairline */}
@@ -128,10 +128,10 @@ export function CalendarDoor({ day, isOpenedLocally, onSelect }: CalendarDoorPro
       </div>
 
       {/* Center / Bottom: Oversized Editorial Number & Date */}
-      <div className="relative z-10 mt-3 flex items-end justify-between gap-2">
+      <div className="relative z-10 mt-2.5 sm:mt-3 flex items-end justify-between gap-1.5 sm:gap-2">
         <div>
           <span
-            className={`font-serif-display text-3xl sm:text-4xl font-medium leading-none tabular-nums ${
+            className={`font-serif-display text-[1.75rem] sm:text-4xl font-medium leading-none tabular-nums ${
               isLockedFuture
                 ? 'text-[#7B7065]/65'
                 : 'text-[#51483F] group-hover:text-[#A98B68] transition-colors'
@@ -139,14 +139,14 @@ export function CalendarDoor({ day, isOpenedLocally, onSelect }: CalendarDoorPro
           >
             {String(day.day_number).padStart(2, '0')}
           </span>
-          <p className="mt-1.5 text-[11px] text-[#7B7065] whitespace-nowrap">
+          <p className="mt-1 text-[11px] text-[#7B7065] whitespace-nowrap">
             {formatShortDate(day.scheduled_date)}
           </p>
         </div>
 
         {/* Tiny thumbnail peek if opened previously and thumbnail exists */}
         {!isLockedFuture && isAvailable && isOpenedLocally && day.thumbnail_url && (
-          <div className="w-9 h-9 rounded-lg overflow-hidden border border-[#E8DED0] shrink-0 bg-[#FAF8F3]">
+          <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg overflow-hidden border border-[#E8DED0] shrink-0 bg-[#FAF8F3]">
             <img
               src={day.thumbnail_url}
               alt=""

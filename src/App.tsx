@@ -19,7 +19,7 @@ import {
   unlockWithFamilyPassword,
   verifyFamilyInvite,
 } from './lib/api';
-import { getSupabaseClient } from './lib/supabase';
+import { getSupabaseClient, initSupabaseClient } from './lib/supabase';
 import { musicBox } from './lib/audio';
 import { ToastProvider, useToast } from './components/ToastContext';
 import { Snowfall } from './components/Snowfall';
@@ -124,6 +124,7 @@ function AppContent() {
   const checkAuthAndInit = useCallback(async () => {
     setAuthChecking(true);
     try {
+      await initSupabaseClient();
       const sb = getSupabaseClient();
       if (sb) {
         const { data } = await sb.auth.getSession();

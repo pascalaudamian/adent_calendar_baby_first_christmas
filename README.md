@@ -46,14 +46,18 @@ Configure these variables in `.env` (or in your hosting provider's Secrets panel
 
 | Variable | Scope | Description |
 | --- | --- | --- |
-| `VITE_SUPABASE_URL` | Client | Your Supabase Project URL |
-| `VITE_SUPABASE_ANON_KEY` | Client | Your Supabase `anon` public key |
-| `SUPABASE_URL` | Server | Your Supabase Project URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server Only | Supabase `service_role` key (never expose in frontend) |
+| `NEXT_PUBLIC_ADVENT_SUPABASE_URL` | Client & Server | Your Supabase Project URL |
+| `NEXT_PUBLIC_ADVENT_SUPABASE_ANON_KEY` | Client | Your Supabase `anon` public key |
+| `ADVENT_SUPABASE_PUBLISHABLE_KEY` | Client | Optional Supabase publishable key |
+| `ADVENT_SUPABASE_SERVICE_ROLE_KEY` | Server Only | Supabase `service_role` key (never expose in frontend) |
+| `ADVENT_SUPABASE_SECRET_KEY` | Server Only | Optional Supabase secret key (server-side fallback) |
+| `ADVENT_SUPABASE_JWT_SECRET` | Server Only | JWT signing secret used for session & signed media tokens |
+| `ADVENT_POSTGRES_URL` | Server Only | Pooled PostgreSQL connection URL |
+| `ADVENT_POSTGRES_URL_NON_POOLING` | Server Only | Direct PostgreSQL connection URL for migrations |
 | `SUPABASE_STORAGE_BUCKET` | Server Only | Private storage bucket name (default: `advent-photos`) |
 | `ADMIN_EMAIL` | Server Only | Optional pre-configured admin login email |
 | `ADMIN_PASSWORD` | Server Only | Optional pre-configured admin login password |
-| `SESSION_SECRET` | Server Only | Random 32+ char secret for signing session & media tokens |
+| `SESSION_SECRET` | Server Only | Optional override secret for signing session & media tokens |
 
 > **First-Run Setup**: If `SUPABASE_URL` and `ADMIN_EMAIL` are left blank, visiting `/admin` presents a one-time **Create Admin Account** screen so you can securely claim your calendar immediately.
 
@@ -62,10 +66,11 @@ Configure these variables in `.env` (or in your hosting provider's Secrets panel
 ## 3. Supabase Setup & Database Migrations
 
 1. Create a new project at [supabase.com](https://supabase.com).
-2. Open the **SQL Editor** in your Supabase Dashboard and run the three migration files in order:
-   1. `supabase/migrations/001_initial_schema.sql` — Creates `profiles`, `calendars`, `calendar_days`, `settings`, `invitation_links`, indexes, and `updated_at` triggers.
-   2. `supabase/migrations/002_rls_policies.sql` — Enables Row Level Security and ensures public visitors can only query `published` rows whose `scheduled_date <= current date in timezone`.
-   3. `supabase/migrations/003_storage_buckets.sql` — Creates the private `advent-photos` storage bucket (`public = false`) and admin-only storage policies.
+2. Open the **SQL Editor** in your Supabase Dashboard and run `supabase/migrations/004_complete_schema_and_sync.sql` (or run `001` through `004` in order):
+   - `001_initial_schema.sql` — Creates `profiles`, `calendars`, `calendar_days`, `settings`, `invitation_links`, indexes, and `updated_at` triggers.
+   - `002_rls_policies.sql` — Enables Row Level Security and ensures public visitors can only query unlocked rows whose `scheduled_date <= current date in timezone`.
+   - `003_storage_buckets.sql` — Creates the private `advent-photos` storage bucket (`public = false`) and admin-only storage policies.
+   - `004_complete_schema_and_sync.sql` — Idempotent full-schema sync adding `sync_calendar_days`, `handle_new_user` auth trigger, `promote_admin_by_email`, column-level protection on `family_password_hash`, `public_calendar_view`, and initial 24-day seed.
 
 ### Storage Bucket Verification
 Verify in **Storage -> Buckets** that `advent-photos` exists and is marked **Private** (not public). All photographs are served exclusively via short-lived signed URLs.
@@ -78,12 +83,10 @@ Public sign-ups should remain disabled for this private family application:
 
 1. In Supabase Dashboard, go to **Authentication -> Providers -> Email** and disable public sign-ups (or manage users strictly from the dashboard).
 2. Go to **Authentication -> Users -> Add User** and create your parent administrator email and password.
-3. Copy the newly created user's `UUID` and insert their admin profile in the SQL Editor:
+3. Promote the user to administrator in the SQL Editor:
 
 ```sql
-INSERT INTO public.profiles (id, email, role)
-VALUES ('YOUR_USER_UUID_HERE', 'parent@example.com', 'admin')
-ON CONFLICT (id) DO UPDATE SET role = 'admin';
+SELECT public.promote_admin_by_email('parent@example.com');
 ```
 
 ---
