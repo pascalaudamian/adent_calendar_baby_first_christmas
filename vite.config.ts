@@ -2,10 +2,32 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
+  const env = {...loadEnv(mode, process.cwd(), ''), ...process.env};
+  const projectRef = env.ADVENT_SUPABASE_PROJECT_REF || env.ADVENT_SUPABASE_PROJECT_REF_2;
+  const supabaseUrl =
+    env.VITE_SUPABASE_URL ||
+    env.NEXT_PUBLIC_ADVENT_SUPABASE_URL ||
+    env.ADVENT_SUPABASE_URL ||
+    env.ADVENT_SUPABASE_URL_2 ||
+    (projectRef ? `https://${projectRef}.supabase.co` : '');
+  const supabaseAnonKey =
+    env.VITE_SUPABASE_ANON_KEY ||
+    env.NEXT_PUBLIC_ADVENT_SUPABASE_ANON_KEY ||
+    env.NEXT_PUBLIC_ADVENT_SUPABASE_PUBLISHABLE_KEY ||
+    env.ADVENT_SUPABASE_PUBLISHABLE_KEY ||
+    env.ADVENT_SUPABASE_PUBLISHABLE_KEY_2 ||
+    env.ADVENT_SUPABASE_ANON_KEY ||
+    env.ADVENT_SUPABASE_ANON_KEY_2 ||
+    '';
+
   return {
+    define: {
+      'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(supabaseUrl),
+      'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(supabaseAnonKey),
+    },
     plugins: [
       react(),
       tailwindcss(),
