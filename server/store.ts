@@ -49,11 +49,13 @@ function ensureLocalDirs(): void {
 }
 
 function getSupabaseAdminClient(): SupabaseClient | null {
+  const projectRef = (process.env.ADVENT_SUPABASE_PROJECT_REF || '').trim();
   const url = (
     process.env.NEXT_PUBLIC_ADVENT_SUPABASE_URL ||
+    process.env.ADVENT_SUPABASE_URL ||
     process.env.SUPABASE_URL ||
     process.env.VITE_SUPABASE_URL ||
-    ''
+    (projectRef ? `https://${projectRef}.supabase.co` : '')
   ).trim();
   const serviceKey = (
     process.env.ADVENT_SUPABASE_SERVICE_ROLE_KEY ||

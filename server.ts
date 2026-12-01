@@ -143,15 +143,19 @@ async function startServer(): Promise<void> {
   });
 
   app.get('/api/config/public', (_req, res) => {
+    const projectRef = (process.env.ADVENT_SUPABASE_PROJECT_REF || '').trim();
     const supabaseUrl = (
       process.env.NEXT_PUBLIC_ADVENT_SUPABASE_URL ||
+      process.env.ADVENT_SUPABASE_URL ||
       process.env.SUPABASE_URL ||
       process.env.VITE_SUPABASE_URL ||
-      ''
+      (projectRef ? `https://${projectRef}.supabase.co` : '')
     ).trim();
     const supabaseAnonKey = (
       process.env.NEXT_PUBLIC_ADVENT_SUPABASE_ANON_KEY ||
+      process.env.NEXT_PUBLIC_ADVENT_SUPABASE_PUBLISHABLE_KEY ||
       process.env.ADVENT_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.ADVENT_SUPABASE_ANON_KEY ||
       process.env.VITE_SUPABASE_ANON_KEY ||
       ''
     ).trim();
@@ -665,7 +669,7 @@ async function startServer(): Promise<void> {
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, allowedHosts: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
