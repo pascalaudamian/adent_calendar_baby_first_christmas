@@ -159,18 +159,6 @@ export async function signUpFamilyAccount(payload: {
   return res;
 }
 
-export async function syncSupabaseSessionCookie(
-  accessToken: string,
-  rememberMe = true
-): Promise<{ token: string; user: UserProfile }> {
-  const res = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/session', {
-    method: 'POST',
-    body: JSON.stringify({ accessToken, rememberMe }),
-  });
-  setAdminToken(res.token);
-  return res;
-}
-
 export async function loginAdmin(
   email: string,
   password: string,

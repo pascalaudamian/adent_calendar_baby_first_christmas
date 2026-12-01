@@ -31,7 +31,7 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
   const client = new Client({
     connectionString: connStr,
     ssl: { rejectUnauthorized: false },
-    connectionTimeoutMillis: 4000,
+    connectionTimeoutMillis: 8000,
   });
 
   try {

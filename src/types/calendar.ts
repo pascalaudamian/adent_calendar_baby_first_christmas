@@ -162,10 +162,8 @@ export interface ActivityLogRecord {
 
 export interface AuthStatusResponse {
   authenticated: boolean;
-  hasAuthCookie?: boolean;
   hasFamilyAccess: boolean;
   needsSetup: boolean;
   supabaseConfigured: boolean;
   user: UserProfile | null;
-  authError?: string;
 }

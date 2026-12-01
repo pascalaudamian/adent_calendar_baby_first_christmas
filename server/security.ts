@@ -1,50 +1,14 @@
 import crypto from 'crypto';
-import fs from 'fs';
-import path from 'path';
 
-let cachedFallbackSecret: string | null = null;
+// Ephemeral secure fallback secret per server lifecycle when SESSION_SECRET env var is unset
+const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSigningSecret(): string {
-  const explicit =
+  return (
     process.env.SESSION_SECRET?.trim() ||
-    process.env.ADVENT_SUPABASE_JWT_SECRET?.trim();
-  if (explicit) return explicit;
-
-  if (cachedFallbackSecret) return cachedFallbackSecret;
-
-  const serviceSeed =
-    process.env.ADVENT_SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    process.env.ADVENT_SUPABASE_SECRET_KEY?.trim() ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (serviceSeed) {
-    cachedFallbackSecret = crypto
-      .createHmac('sha256', serviceSeed)
-      .update('24-little-moments-session-signing-key-v1')
-      .digest('hex');
-    return cachedFallbackSecret;
-  }
-
-  const secretDir = process.env.VERCEL
-    ? path.join('/tmp', 'little-moments-data')
-    : path.resolve(process.cwd(), '.data');
-  const secretFile = path.join(secretDir, '.session_secret');
-  try {
-    if (fs.existsSync(secretFile)) {
-      const saved = fs.readFileSync(secretFile, 'utf8').trim();
-      if (saved.length >= 32) {
-        cachedFallbackSecret = saved;
-        return cachedFallbackSecret;
-      }
-    }
-    if (!fs.existsSync(secretDir)) fs.mkdirSync(secretDir, { recursive: true });
-    const generated = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(secretFile, generated, { mode: 0o600 });
-    cachedFallbackSecret = generated;
-    return cachedFallbackSecret;
-  } catch {
-    cachedFallbackSecret = crypto.randomBytes(32).toString('hex');
-    return cachedFallbackSecret;
-  }
+    process.env.ADVENT_SUPABASE_JWT_SECRET?.trim() ||
+    EPHEMERAL_SECRET
+  );
 }
 
 export function hashSecret(plain: string): string {

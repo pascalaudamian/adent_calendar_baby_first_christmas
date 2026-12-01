@@ -114,94 +114,6 @@ function normalizeUserRole(rawRole: string | null | undefined): UserRole {
   return 'family_member';
 }
 
-function isMissingColumnError(err: { message?: string; code?: string } | null | undefined, col: string): boolean {
-  if (!err) return false;
-  const msg = (err.message || '').toLowerCase();
-  return err.code === '42703' || err.code === 'PGRST204' || msg.includes(col.toLowerCase());
-}
-
-async function fetchProfileRowById(
-  sb: SupabaseClient,
-  userId: string,
-  fallbackFullName = ''
-): Promise<UserProfile | null> {
-  const res1 = await sb
-    .from('profiles')
-    .select('id, full_name, email, role, created_at')
-    .eq('id', userId)
-    .maybeSingle();
-
-  if (!res1.error) {
-    if (!res1.data) return null;
-    return {
-      id: res1.data.id,
-      full_name: res1.data.full_name || fallbackFullName || '',
-      email: res1.data.email,
-      role: normalizeUserRole(res1.data.role),
-      created_at: res1.data.created_at,
-    };
-  }
-
-  if (isMissingColumnError(res1.error, 'full_name')) {
-    const res2 = await sb
-      .from('profiles')
-      .select('id, email, role, created_at')
-      .eq('id', userId)
-      .maybeSingle();
-    if (res2.error) {
-      throw new Error(`Failed to read profile record: ${res2.error.message}`);
-    }
-    if (!res2.data) return null;
-    return {
-      id: res2.data.id,
-      full_name: fallbackFullName || '',
-      email: res2.data.email,
-      role: normalizeUserRole(res2.data.role),
-      created_at: res2.data.created_at,
-    };
-  }
-
-  throw new Error(`Failed to read profile record: ${res1.error.message}`);
-}
-
-async function upsertProfileSafely(
-  sb: SupabaseClient,
-  row: { id: string; full_name: string; email: string; role: UserRole },
-  mode: 'insert' | 'upsert' = 'upsert'
-): Promise<void> {
-  const exec = (payload: Record<string, unknown>) =>
-    mode === 'insert'
-      ? sb.from('profiles').insert(payload)
-      : sb.from('profiles').upsert(payload);
-
-  const attempt1 = await exec(row);
-  if (!attempt1.error) return;
-
-  let payload: Record<string, unknown> = { ...row };
-  if (isMissingColumnError(attempt1.error, 'full_name')) {
-    payload = { id: row.id, email: row.email, role: row.role };
-  }
-  if (
-    attempt1.error.message?.toLowerCase().includes('role') &&
-    row.role === 'family_member'
-  ) {
-    payload = { ...payload, role: 'visitor' };
-  }
-
-  const attempt2 = await exec(payload);
-  if (attempt2.error) {
-    if (
-      attempt2.error.message?.toLowerCase().includes('role') &&
-      payload.role === 'family_member'
-    ) {
-      const attempt3 = await exec({ ...payload, role: 'visitor' });
-      if (!attempt3.error) return;
-      throw new Error(attempt3.error.message);
-    }
-    throw new Error(attempt2.error.message);
-  }
-}
-
 function computeEffectiveInvitationStatus(inv: {
   status: string;
   revoked_at: string | null;
@@ -396,12 +308,15 @@ export class CalendarRepository {
       if (createErr || !created.user) {
         throw new Error(createErr?.message || 'Failed to create Supabase admin user');
       }
-      await upsertProfileSafely(sb, {
+      const { error: profErr } = await sb.from('profiles').upsert({
         id: created.user.id,
         full_name: cleanName,
         email: normalizedEmail,
         role: 'admin',
       });
+      if (profErr) {
+        throw new Error(profErr.message);
+      }
       const cal = await this.ensureSupabaseCalendarSeeded(sb);
       await this.logActivity(cal.id, created.user.id, 'admin_claimed', {
         email: normalizedEmail,
@@ -524,7 +439,7 @@ export class CalendarRepository {
       }
 
       // Ensure profiles row exists with strict 'family_member' role (never admin)
-      await upsertProfileSafely(sb, {
+      await sb.from('profiles').upsert({
         id: userId,
         full_name: cleanName,
         email: normalizedEmail,
@@ -674,23 +589,23 @@ export class CalendarRepository {
         }
         return null;
       }
-      const fallbackName =
-        typeof data.user.user_metadata?.full_name === 'string'
-          ? data.user.user_metadata.full_name
-          : '';
-      const profile = await fetchProfileRowById(sb, data.user.id, fallbackName);
+      const { data: profile } = await sb
+        .from('profiles')
+        .select('id, full_name, email, role, created_at')
+        .eq('id', data.user.id)
+        .maybeSingle();
 
       if (!profile) {
-        await upsertProfileSafely(
-          sb,
-          {
-            id: data.user.id,
-            full_name: fallbackName,
-            email: normalizedEmail,
-            role: 'family_member',
-          },
-          'insert'
-        );
+        const fallbackName =
+          typeof data.user.user_metadata?.full_name === 'string'
+            ? data.user.user_metadata.full_name
+            : '';
+        await sb.from('profiles').upsert({
+          id: data.user.id,
+          full_name: fallbackName,
+          email: normalizedEmail,
+          role: 'family_member',
+        });
         return {
           id: data.user.id,
           full_name: fallbackName,
@@ -699,7 +614,13 @@ export class CalendarRepository {
         };
       }
 
-      return profile;
+      return {
+        id: profile.id,
+        full_name: profile.full_name || '',
+        email: profile.email,
+        role: normalizeUserRole(profile.role),
+        created_at: profile.created_at,
+      };
     }
 
     const db = readLocalDb();
@@ -721,34 +642,29 @@ export class CalendarRepository {
     if (!sb) return null;
     const { data: userData, error } = await sb.auth.getUser(jwt);
     if (error || !userData.user) return null;
-
-    const fallbackName =
-      typeof userData.user.user_metadata?.full_name === 'string'
-        ? userData.user.user_metadata.full_name
-        : '';
-    const profile = await fetchProfileRowById(sb, userData.user.id, fallbackName);
+    const { data: profile } = await sb
+      .from('profiles')
+      .select('id, full_name, email, role, created_at')
+      .eq('id', userData.user.id)
+      .maybeSingle();
     if (!profile) {
-      const email = (userData.user.email || '').trim().toLowerCase();
-      if (email) {
-        await upsertProfileSafely(
-          sb,
-          {
-            id: userData.user.id,
-            full_name: fallbackName,
-            email,
-            role: 'family_member',
-          },
-          'insert'
-        ).catch(() => {});
-      }
       return {
         id: userData.user.id,
-        full_name: fallbackName,
-        email,
+        full_name:
+          typeof userData.user.user_metadata?.full_name === 'string'
+            ? userData.user.user_metadata.full_name
+            : '',
+        email: userData.user.email || '',
         role: 'family_member',
       };
     }
-    return profile;
+    return {
+      id: profile.id,
+      full_name: profile.full_name || '',
+      email: profile.email,
+      role: normalizeUserRole(profile.role),
+      created_at: profile.created_at,
+    };
   }
 
   async getUserProfile(userId: string): Promise<UserProfile | null> {
@@ -762,7 +678,19 @@ export class CalendarRepository {
     }
     const sb = getSupabaseAdminClient();
     if (sb) {
-      return fetchProfileRowById(sb, userId);
+      const { data } = await sb
+        .from('profiles')
+        .select('id, full_name, email, role, created_at')
+        .eq('id', userId)
+        .maybeSingle();
+      if (!data) return null;
+      return {
+        id: data.id,
+        full_name: data.full_name || '',
+        email: data.email,
+        role: normalizeUserRole(data.role),
+        created_at: data.created_at,
+      };
     }
     const db = readLocalDb();
     const user = (db.users || []).find((u) => u.id === userId) || (db.admin?.id === userId ? db.admin : null);
@@ -803,36 +731,20 @@ export class CalendarRepository {
           user_metadata: { full_name: cleanName },
         });
       }
-      if (Object.keys(patch).length > 0) {
-        const res1 = await sb
-          .from('profiles')
-          .update(patch)
-          .eq('id', userId)
-          .select('id, full_name, email, role, created_at')
-          .single();
-        if (!res1.error && res1.data) {
-          return {
-            id: res1.data.id,
-            full_name: res1.data.full_name || cleanName || '',
-            email: res1.data.email,
-            role: normalizeUserRole(res1.data.role),
-            created_at: res1.data.created_at,
-          };
-        }
-        if (res1.error && isMissingColumnError(res1.error, 'full_name')) {
-          const fallbackPatch = { ...patch };
-          delete fallbackPatch.full_name;
-          if (Object.keys(fallbackPatch).length > 0) {
-            const res2 = await sb.from('profiles').update(fallbackPatch).eq('id', userId);
-            if (res2.error) throw new Error(res2.error.message);
-          }
-        } else if (res1.error) {
-          throw new Error(res1.error.message);
-        }
-      }
-      const latest = await fetchProfileRowById(sb, userId, cleanName || '');
-      if (!latest) throw new Error('Account profile not found');
-      return latest;
+      const { data, error } = await sb
+        .from('profiles')
+        .update(patch)
+        .eq('id', userId)
+        .select('id, full_name, email, role, created_at')
+        .single();
+      if (error || !data) throw new Error(error?.message || 'Failed to update profile');
+      return {
+        id: data.id,
+        full_name: data.full_name || '',
+        email: data.email,
+        role: normalizeUserRole(data.role),
+        created_at: data.created_at,
+      };
     }
 
     const db = readLocalDb();

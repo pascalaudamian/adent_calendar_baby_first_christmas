@@ -24,10 +24,7 @@ export async function initSupabaseClient(): Promise<void> {
   initPromise = (async () => {
     try {
       const res = await fetch('/api/config/public');
-      if (!res.ok) {
-        initPromise = null;
-        return;
-      }
+      if (!res.ok) return;
       const data = (await res.json()) as {
         supabaseUrl?: string;
         supabaseAnonKey?: string;
@@ -35,11 +32,9 @@ export async function initSupabaseClient(): Promise<void> {
       if (data.supabaseUrl && data.supabaseAnonKey) {
         runtimeUrl = data.supabaseUrl;
         runtimeAnonKey = data.supabaseAnonKey;
-      } else {
-        initPromise = null;
       }
     } catch {
-      initPromise = null;
+      // ignore runtime config fetch errors
     }
   })();
 
@@ -55,14 +50,8 @@ export function getSupabaseClient(): SupabaseClient | null {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: true,
       },
     });
   }
   return clientInstance;
-}
-
-export async function ensureSupabaseClient(): Promise<SupabaseClient | null> {
-  await initSupabaseClient();
-  return getSupabaseClient();
 }
