@@ -1,11 +1,98 @@
-<div align="center">
+# 24 Little Moments – Baby's First Christmas
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A private, luxury-minimalist digital Advent Calendar dedicated to a baby's first Christmas. Every day in December, family members can unwrap a numbered calendar door to discover a baby photograph in an heirloom Polaroid presentation alongside a personalized note.
 
-  <h1>Built with AI Studio</h2>
+## Features
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **Public Advent Calendar**: 24 responsive doors with subtle seasonal motifs, gentle golden illumination on today's door, door-opening animation, Polaroid presentation, fullscreen lightbox, live countdown to December 25, optional snowfall, and a Web Audio music-box lullaby.
+- **Our Little Memories Gallery**: Chronological memory wall displaying only unlocked and published photographs.
+- **Private Parent Studio (`/admin`)**:
+  - Dashboard overview with completion progress and day counts.
+  - 24-day management grid with status filters (`Empty`, `Draft`, `Scheduled`, `Published`).
+  - Single & Bulk multi-photo uploader with client preview, day mapping (`Photo 1 -> Day 1`), duplicate detection, server-side optimization & thumbnail generation (`sharp`), and upload progress tracking.
+  - Daily content editor and dedicated message manager.
+  - Settings & privacy controls with live preview before saving.
+- **Security & Date Enforcement**:
+  - Server-side date unlocking in the configured timezone (default `Europe/Bucharest`). Future photographs and messages are never exposed via API responses or database queries.
+  - Private media delivery via short-lived signed URLs.
+  - Optional Family Access modes: `Public`, `Family Passphrase`, or revocable `Private Invitation Links`.
+  - Search engine indexing disabled (`noindex, nofollow`).
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+---
 
-</div>
+## Tech Stack
+
+- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Motion, Lucide Icons
+- **Backend**: Node.js, Express, Multer, Sharp
+- **Database & Storage**: Supabase (PostgreSQL, Auth, Private Storage, RLS) with an automatic built-in Local Persistent Vault (`.data/`) fallback when Supabase environment variables are not yet configured.
+
+---
+
+## 1. Local Installation
+
+```bash
+npm install
+cp .env.example .env
+npm run dev
+```
+
+The application starts on `http://localhost:3000`.
+
+---
+
+## 2. Environment Variables
+
+Configure these variables in `.env` (or in your hosting provider's Secrets panel):
+
+| Variable | Scope | Description |
+| --- | --- | --- |
+| `VITE_SUPABASE_URL` | Client | Your Supabase Project URL |
+| `VITE_SUPABASE_ANON_KEY` | Client | Your Supabase `anon` public key |
+| `SUPABASE_URL` | Server | Your Supabase Project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server Only | Supabase `service_role` key (never expose in frontend) |
+| `SUPABASE_STORAGE_BUCKET` | Server Only | Private storage bucket name (default: `advent-photos`) |
+| `ADMIN_EMAIL` | Server Only | Optional pre-configured admin login email |
+| `ADMIN_PASSWORD` | Server Only | Optional pre-configured admin login password |
+| `SESSION_SECRET` | Server Only | Random 32+ char secret for signing session & media tokens |
+
+> **First-Run Setup**: If `SUPABASE_URL` and `ADMIN_EMAIL` are left blank, visiting `/admin` presents a one-time **Create Admin Account** screen so you can securely claim your calendar immediately.
+
+---
+
+## 3. Supabase Setup & Database Migrations
+
+1. Create a new project at [supabase.com](https://supabase.com).
+2. Open the **SQL Editor** in your Supabase Dashboard and run the three migration files in order:
+   1. `supabase/migrations/001_initial_schema.sql` — Creates `profiles`, `calendars`, `calendar_days`, `settings`, `invitation_links`, indexes, and `updated_at` triggers.
+   2. `supabase/migrations/002_rls_policies.sql` — Enables Row Level Security and ensures public visitors can only query `published` rows whose `scheduled_date <= current date in timezone`.
+   3. `supabase/migrations/003_storage_buckets.sql` — Creates the private `advent-photos` storage bucket (`public = false`) and admin-only storage policies.
+
+### Storage Bucket Verification
+Verify in **Storage -> Buckets** that `advent-photos` exists and is marked **Private** (not public). All photographs are served exclusively via short-lived signed URLs.
+
+---
+
+## 4. Creating the Initial Admin Account in Supabase
+
+Public sign-ups should remain disabled for this private family application:
+
+1. In Supabase Dashboard, go to **Authentication -> Providers -> Email** and disable public sign-ups (or manage users strictly from the dashboard).
+2. Go to **Authentication -> Users -> Add User** and create your parent administrator email and password.
+3. Copy the newly created user's `UUID` and insert their admin profile in the SQL Editor:
+
+```sql
+INSERT INTO public.profiles (id, email, role)
+VALUES ('YOUR_USER_UUID_HERE', 'parent@example.com', 'admin')
+ON CONFLICT (id) DO UPDATE SET role = 'admin';
+```
+
+---
+
+## 5. Production Build & Deployment
+
+```bash
+npm run build
+npm start
+```
+
+The Express server listens on port `3000` (`0.0.0.0`) and serves both the `/api/*` backend and the compiled production `dist/` bundle.

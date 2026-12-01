@@ -1,0 +1,112 @@
+import crypto from 'crypto';
+
+// Ephemeral secure fallback secret per server lifecycle when SESSION_SECRET env var is unset
+const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
+
+function getSigningSecret(): string {
+  return process.env.SESSION_SECRET?.trim() || EPHEMERAL_SECRET;
+}
+
+export function hashSecret(plain: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(plain, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifySecret(plain: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, keyHex] = parts;
+  if (!salt || !keyHex) return false;
+  try {
+    const derived = crypto.scryptSync(plain, salt, 64);
+    const keyBuf = Buffer.from(keyHex, 'hex');
+    if (derived.length !== keyBuf.length) return false;
+    return crypto.timingSafeEqual(derived, keyBuf);
+  } catch {
+    return false;
+  }
+}
+
+export function sha256Hex(input: string | Buffer): string {
+  return crypto.createHash('sha256').update(input).digest('hex');
+}
+
+export interface TokenPayload {
+  sub: string;
+  role: 'admin' | 'family';
+  email?: string;
+  exp: number;
+}
+
+export function signToken(payload: Omit<TokenPayload, 'exp'>, ttlSeconds = 60 * 60 * 24 * 7): string {
+  const fullPayload: TokenPayload = {
+    ...payload,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getSigningSecret()).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyToken(token: string): TokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  try {
+    const expectedSig = crypto
+      .createHmac('sha256', getSigningSecret())
+      .update(encoded)
+      .digest('base64url');
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return null;
+    }
+    const decoded = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as TokenPayload;
+    if (!decoded.exp || decoded.exp < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+export function signMediaUrl(
+  dayId: string,
+  variant: 'full' | 'thumb',
+  storagePath: string,
+  scope: 'public' | 'admin',
+  ttlSeconds = 900
+): string {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const message = `${dayId}:${variant}:${storagePath}:${scope}:${exp}`;
+  const sig = crypto.createHmac('sha256', getSigningSecret()).update(message).digest('base64url');
+  return `/api/media/${encodeURIComponent(dayId)}/${variant}?exp=${exp}&scope=${scope}&sig=${sig}`;
+}
+
+export function verifyMediaSignature(
+  dayId: string,
+  variant: 'full' | 'thumb',
+  storagePath: string,
+  scope: 'public' | 'admin',
+  expStr: string,
+  sig: string
+): boolean {
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) {
+    return false;
+  }
+  const message = `${dayId}:${variant}:${storagePath}:${scope}:${exp}`;
+  const expected = crypto.createHmac('sha256', getSigningSecret()).update(message).digest('base64url');
+  try {
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expected);
+    return sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
+  } catch {
+    return false;
+  }
+}

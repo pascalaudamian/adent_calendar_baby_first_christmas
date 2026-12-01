@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-ivory: #FAF8F3;
+    --bg-cream: #F4EFE6;
+    --border-champagne: #E8DED0;
+    --gold-primary: #C4A477;
+    --gold-accent: #A98B68;
+    --text-umber: #51483F;
+    --text-muted: #7B7065;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #FAF8F3;
+    color: #51483F;
+  }
+
+  h1, h2, h3, .font-serif-display {
+    font-family: "Cormorant Garamond", Georgia, serif;
+  }
+
+  .font-handwritten {
+    font-family: "Caveat", cursive;
+  }
+}
+
+/* Subtle golden glow for today's unlocked door */
+@keyframes champagneGlow {
+  0%, 100% {
+    box-shadow: 0 8px 28px -6px rgba(196, 164, 119, 0.35), 0 0 0 1px rgba(196, 164, 119, 0.45);
+  }
+  50% {
+    box-shadow: 0 12px 34px -4px rgba(196, 164, 119, 0.55), 0 0 0 2px rgba(196, 164, 119, 0.7);
+  }
+}
+
+.today-door-glow {
+  animation: champagneGlow 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today-door-glow {
+    animation: none;
+    box-shadow: 0 8px 24px -6px rgba(196, 164, 119, 0.4), 0 0 0 1.5px rgba(196, 164, 119, 0.6);
+  }
+}
+
+/* Tabular numerals helper */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #FAF8F3;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #E8DED0;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #C4A477;
+}
