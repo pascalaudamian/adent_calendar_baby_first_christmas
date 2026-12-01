@@ -1,12 +1,16 @@
 import type {
   AccessMode,
+  ActivityLogRecord,
   AuthStatusResponse,
   CalendarDayAdmin,
+  CalendarMemberRecord,
   CalendarSettings,
   DashboardStats,
   DayStatus,
-  InvitationLinkRecord,
+  FamilyInvitationRecord,
+  InvitationPreviewResponse,
   PublicCalendarResponse,
+  UserProfile,
 } from '../types/calendar';
 
 let adminTokenInMemory: string | null = null;
@@ -63,10 +67,33 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
 }
 
 // -----------------------------------------------------------------------------
-// Public & Family Access APIs
+// Private Calendar & Invitation Access APIs
 // -----------------------------------------------------------------------------
 export function fetchPublicCalendar(): Promise<PublicCalendarResponse> {
   return apiFetch<PublicCalendarResponse>('/api/public/calendar');
+}
+
+export function fetchInvitationPreview(token: string): Promise<InvitationPreviewResponse> {
+  return apiFetch<InvitationPreviewResponse>(`/api/invite/${encodeURIComponent(token)}`);
+}
+
+export async function acceptInvitationToken(token: string): Promise<{
+  ok: boolean;
+  token: string;
+  calendarId: string;
+  invitedName: string;
+}> {
+  const res = await apiFetch<{
+    ok: boolean;
+    token: string;
+    calendarId: string;
+    invitedName: string;
+  }>(`/api/invite/${encodeURIComponent(token)}/accept`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  setFamilyToken(res.token);
+  return res;
 }
 
 export async function unlockWithFamilyPassword(password: string): Promise<string> {
@@ -88,7 +115,7 @@ export async function verifyFamilyInvite(inviteToken: string): Promise<string> {
 }
 
 // -----------------------------------------------------------------------------
-// Authentication APIs
+// Authentication & Account APIs
 // -----------------------------------------------------------------------------
 export function fetchAuthStatus(): Promise<AuthStatusResponse> {
   return apiFetch<AuthStatusResponse>('/api/auth/status');
@@ -96,30 +123,51 @@ export function fetchAuthStatus(): Promise<AuthStatusResponse> {
 
 export async function setupInitialAdmin(
   email: string,
-  password: string
-): Promise<{ token: string; user: { id: string; email: string; role: string } }> {
-  const res = await apiFetch<{ token: string; user: { id: string; email: string; role: string } }>(
-    '/api/auth/setup',
-    {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    }
-  );
+  password: string,
+  fullName?: string
+): Promise<{ token: string; user: UserProfile }> {
+  const res = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/setup', {
+    method: 'POST',
+    body: JSON.stringify({ email, password, fullName }),
+  });
   setAdminToken(res.token);
+  return res;
+}
+
+export async function signUpFamilyAccount(payload: {
+  fullName: string;
+  email: string;
+  password: string;
+  acceptedTerms: boolean;
+  inviteToken?: string;
+}): Promise<{
+  token: string | null;
+  user: UserProfile;
+  requiresEmailVerification: boolean;
+  linkedToCalendar: boolean;
+}> {
+  const res = await apiFetch<{
+    token: string | null;
+    user: UserProfile;
+    requiresEmailVerification: boolean;
+    linkedToCalendar: boolean;
+  }>('/api/auth/signup', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  if (res.token) setAdminToken(res.token);
   return res;
 }
 
 export async function loginAdmin(
   email: string,
-  password: string
-): Promise<{ token: string; user: { id: string; email: string; role: string } }> {
-  const res = await apiFetch<{ token: string; user: { id: string; email: string; role: string } }>(
-    '/api/auth/login',
-    {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    }
-  );
+  password: string,
+  rememberMe = true
+): Promise<{ token: string; user: UserProfile }> {
+  const res = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password, rememberMe }),
+  });
   setAdminToken(res.token);
   return res;
 }
@@ -132,11 +180,35 @@ export async function logoutAdmin(): Promise<void> {
   }
 }
 
-export function resetAdminPassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean }> {
+export function resetAdminPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<{ ok: boolean }> {
   return apiFetch<{ ok: boolean }>('/api/auth/reset-password', {
     method: 'POST',
     body: JSON.stringify({ currentPassword, newPassword }),
   });
+}
+
+export function fetchAccountDetails(): Promise<{
+  user: UserProfile;
+  hasCalendarAccess: boolean;
+  calendarTitle: string;
+  sessionInfo: { cookieProtected: boolean; csrfProtected: boolean; timezone: string };
+}> {
+  return apiFetch('/api/account');
+}
+
+export async function updateAccountProfile(payload: {
+  full_name?: string;
+  email?: string;
+}): Promise<{ user: UserProfile; token: string }> {
+  const res = await apiFetch<{ user: UserProfile; token: string }>('/api/account', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  if (res.token) setAdminToken(res.token);
+  return res;
 }
 
 // -----------------------------------------------------------------------------
@@ -146,6 +218,7 @@ export function fetchAdminOverview(): Promise<{
   stats: DashboardStats;
   settings: CalendarSettings;
   days: CalendarDayAdmin[];
+  recentActivity: ActivityLogRecord[];
   serverToday: string;
 }> {
   return apiFetch('/api/admin/overview');
@@ -263,19 +336,63 @@ export function updateAdminSettings(payload: {
   });
 }
 
-export function fetchInvites(): Promise<{ invites: InvitationLinkRecord[] }> {
-  return apiFetch('/api/admin/invites');
+// Family Invitations Management
+export function fetchFamilyInvitations(): Promise<{ invitations: FamilyInvitationRecord[] }> {
+  return apiFetch('/api/admin/invitations');
 }
 
-export function createInvite(label: string): Promise<{ invite: InvitationLinkRecord; rawToken: string }> {
-  return apiFetch('/api/admin/invites', {
+export function createFamilyInvitation(payload: {
+  invited_name?: string;
+  invited_email?: string;
+  expires_in_days?: number | null;
+  max_uses?: number;
+}): Promise<{ invitation: FamilyInvitationRecord; rawToken: string }> {
+  return apiFetch('/api/admin/invitations', {
     method: 'POST',
-    body: JSON.stringify({ label }),
+    body: JSON.stringify(payload),
   });
 }
 
-export function revokeInvite(id: string): Promise<{ ok: boolean }> {
-  return apiFetch(`/api/admin/invites/${encodeURIComponent(id)}`, {
+export function resendFamilyInvitation(
+  id: string
+): Promise<{ invitation: FamilyInvitationRecord; rawToken: string }> {
+  return apiFetch(`/api/admin/invitations/${encodeURIComponent(id)}/resend`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function revokeFamilyInvitation(id: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/admin/invitations/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+// Family Members Management
+export function fetchCalendarMembers(): Promise<{ members: CalendarMemberRecord[] }> {
+  return apiFetch('/api/admin/members');
+}
+
+export function revokeCalendarMember(id: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/admin/members/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function updateCalendarMemberRole(
+  id: string,
+  role: 'parent' | 'family_member'
+): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/admin/members/${encodeURIComponent(id)}/role`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role }),
+  });
+}
+
+export function removeCalendarMember(id: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/admin/members/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
 }

@@ -38,8 +38,12 @@ export function sha256Hex(input: string | Buffer): string {
 
 export interface TokenPayload {
   sub: string;
-  role: 'admin' | 'family';
+  role: 'admin' | 'parent' | 'family_member' | 'family';
   email?: string;
+  fullName?: string;
+  calendarId?: string;
+  invitationId?: string;
+  memberId?: string;
   exp: number;
 }
 
@@ -113,4 +117,38 @@ export function verifyMediaSignature(
   } catch {
     return false;
   }
+}
+
+// Sliding-window in-memory rate limiter for auth & invitation verification endpoints
+const rateBuckets = new Map<string, number[]>();
+
+export function checkRateLimit(
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): { allowed: boolean; retryAfterSeconds: number } {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  const existing = (rateBuckets.get(key) || []).filter((ts) => ts > cutoff);
+
+  if (existing.length >= maxRequests) {
+    const oldest = existing[0] ?? now;
+    const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    rateBuckets.set(key, existing);
+    return { allowed: false, retryAfterSeconds };
+  }
+
+  existing.push(now);
+  rateBuckets.set(key, existing);
+
+  // Prevent unbounded growth on long-running servers
+  if (rateBuckets.size > 5000) {
+    for (const [bucketKey, timestamps] of rateBuckets.entries()) {
+      if (timestamps.every((ts) => ts <= cutoff)) {
+        rateBuckets.delete(bucketKey);
+      }
+    }
+  }
+
+  return { allowed: true, retryAfterSeconds: 0 };
 }

@@ -1,15 +1,28 @@
 import { useState } from 'react';
 import { Volume2, VolumeX, Menu, X } from 'lucide-react';
+import type { UserRole } from '../types/calendar';
 
-export type PublicRoute = 'calendar' | 'memories' | 'admin';
+export type AppRoute =
+  | 'home'
+  | 'calendar'
+  | 'memories'
+  | 'admin'
+  | 'login'
+  | 'signup'
+  | 'forgot-password'
+  | 'reset-password'
+  | 'invite';
 
 interface HeaderProps {
   title: string;
-  activeRoute: PublicRoute;
-  onNavigate: (route: PublicRoute) => void;
+  activeRoute: AppRoute;
+  onNavigate: (route: AppRoute) => void;
   musicEnabled: boolean;
   isMusicPlaying: boolean;
   onToggleMusic: () => void;
+  isAuthenticated: boolean;
+  userRole?: UserRole | null;
+  onLogout?: () => void;
 }
 
 export function Header({
@@ -19,13 +32,18 @@ export function Header({
   musicEnabled,
   isMusicPlaying,
   onToggleMusic,
+  isAuthenticated,
+  userRole,
+  onLogout,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const handleNav = (route: PublicRoute) => {
+  const handleNav = (route: AppRoute) => {
     setMobileMenuOpen(false);
     onNavigate(route);
   };
+
+  const canOpenStudio = userRole === 'admin' || userRole === 'parent';
 
   return (
     <header className="sticky top-0 z-30 bg-[#FAF8F3]/90 backdrop-blur-md border-b border-[#E8DED0]">
@@ -45,7 +63,7 @@ export function Header({
             type="button"
             onClick={() => handleNav('calendar')}
             className={`py-1 whitespace-nowrap shrink-0 transition-colors border-b ${
-              activeRoute === 'calendar'
+              activeRoute === 'calendar' || activeRoute === 'home'
                 ? 'text-[#51483F] border-[#C4A477]'
                 : 'border-transparent hover:text-[#51483F] hover:border-[#E8DED0]'
             }`}
@@ -61,19 +79,40 @@ export function Header({
                 : 'border-transparent hover:text-[#51483F] hover:border-[#E8DED0]'
             }`}
           >
-            Our Little Memories
+            Memory Wall
           </button>
-          <button
-            type="button"
-            onClick={() => handleNav('admin')}
-            className={`py-1 whitespace-nowrap shrink-0 transition-colors border-b ${
-              activeRoute === 'admin'
-                ? 'text-[#51483F] border-[#C4A477]'
-                : 'border-transparent hover:text-[#51483F] hover:border-[#E8DED0]'
-            }`}
-          >
-            Parent Studio
-          </button>
+          {canOpenStudio ? (
+            <button
+              type="button"
+              onClick={() => handleNav('admin')}
+              className={`py-1 whitespace-nowrap shrink-0 transition-colors border-b ${
+                activeRoute === 'admin'
+                  ? 'text-[#51483F] border-[#C4A477]'
+                  : 'border-transparent hover:text-[#51483F] hover:border-[#E8DED0]'
+              }`}
+            >
+              Parent Studio
+            </button>
+          ) : isAuthenticated ? (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onLogout?.();
+              }}
+              className="py-1 whitespace-nowrap shrink-0 transition-colors border-b border-transparent hover:text-[#51483F] hover:border-[#E8DED0]"
+            >
+              Sign Out
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => handleNav('login')}
+              className="py-1 whitespace-nowrap shrink-0 transition-colors border-b border-transparent hover:text-[#51483F] hover:border-[#E8DED0]"
+            >
+              Sign In
+            </button>
+          )}
         </nav>
 
         {/* Zone 3: Primary control + Mobile menu trigger */}
@@ -118,7 +157,7 @@ export function Header({
             type="button"
             onClick={() => handleNav('calendar')}
             className={`min-h-[44px] px-3 rounded-xl text-left text-sm font-medium transition-colors ${
-              activeRoute === 'calendar'
+              activeRoute === 'calendar' || activeRoute === 'home'
                 ? 'bg-white text-[#51483F] border border-[#E8DED0]'
                 : 'text-[#7B7065] hover:text-[#51483F]'
             }`}
@@ -134,19 +173,40 @@ export function Header({
                 : 'text-[#7B7065] hover:text-[#51483F]'
             }`}
           >
-            Our Little Memories
+            Memory Wall
           </button>
-          <button
-            type="button"
-            onClick={() => handleNav('admin')}
-            className={`min-h-[44px] px-3 rounded-xl text-left text-sm font-medium transition-colors ${
-              activeRoute === 'admin'
-                ? 'bg-white text-[#51483F] border border-[#E8DED0]'
-                : 'text-[#7B7065] hover:text-[#51483F]'
-            }`}
-          >
-            Parent Studio
-          </button>
+          {canOpenStudio ? (
+            <button
+              type="button"
+              onClick={() => handleNav('admin')}
+              className={`min-h-[44px] px-3 rounded-xl text-left text-sm font-medium transition-colors ${
+                activeRoute === 'admin'
+                  ? 'bg-white text-[#51483F] border border-[#E8DED0]'
+                  : 'text-[#7B7065] hover:text-[#51483F]'
+              }`}
+            >
+              Parent Studio
+            </button>
+          ) : isAuthenticated ? (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onLogout?.();
+              }}
+              className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium text-[#7B7065] hover:text-[#51483F]"
+            >
+              Sign Out
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => handleNav('login')}
+              className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium text-[#7B7065] hover:text-[#51483F]"
+            >
+              Sign In
+            </button>
+          )}
         </div>
       )}
     </header>

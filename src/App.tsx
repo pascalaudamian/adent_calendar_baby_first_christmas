@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Menu } from 'lucide-react';
+import { Menu, Share2 } from 'lucide-react';
 import type {
+  ActivityLogRecord,
   AuthStatusResponse,
   CalendarDayAdmin,
   CalendarSettings,
   DashboardStats,
   PublicCalendarDay,
   PublicCalendarResponse,
+  UserProfile,
 } from './types/calendar';
 import {
   deleteAdminDayPhoto,
@@ -23,13 +25,16 @@ import { getSupabaseClient, initSupabaseClient } from './lib/supabase';
 import { musicBox } from './lib/audio';
 import { ToastProvider, useToast } from './components/ToastContext';
 import { Snowfall } from './components/Snowfall';
-import { Header, type PublicRoute } from './components/Header';
+import { Header, type AppRoute } from './components/Header';
 import { HeroSection } from './components/HeroSection';
 import { AdventCalendar } from './components/AdventCalendar';
 import { PhotoModal } from './components/PhotoModal';
 import { PhotoGallery } from './components/PhotoGallery';
 import { FamilyAccessGate } from './components/FamilyAccessGate';
-import { LoginPage } from './components/LoginPage';
+import { LoginPage, type AuthPageMode } from './components/LoginPage';
+import { SignUpPage } from './components/SignUpPage';
+import { InvitationLandingPage } from './components/InvitationLandingPage';
+import { AccessDeniedPage } from './components/AccessDeniedPage';
 import { AdminSidebar, type AdminTab } from './components/admin/AdminSidebar';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { CalendarManager } from './components/admin/CalendarManager';
@@ -38,21 +43,89 @@ import { PhotoUploader } from './components/admin/PhotoUploader';
 import { AdminGalleryView } from './components/admin/AdminGalleryView';
 import { MessagesManager } from './components/admin/MessagesManager';
 import { SettingsPanel } from './components/admin/SettingsPanel';
+import { FamilyInvitationsManager } from './components/admin/FamilyInvitationsManager';
+import { FamilyMembersManager } from './components/admin/FamilyMembersManager';
+import { AccountSettingsPanel } from './components/admin/AccountSettingsPanel';
+import { ShareCalendarModal } from './components/admin/ShareCalendarModal';
 
 const OPENED_STORAGE_KEY = 'lm_opened_doors_v1';
 
-function resolveRouteFromPath(pathname: string): PublicRoute {
-  if (pathname.startsWith('/admin')) return 'admin';
-  if (pathname.startsWith('/memories') || pathname.startsWith('/gallery')) return 'memories';
-  return 'calendar';
+interface ParsedLocation {
+  route: AppRoute;
+  adminTab: AdminTab;
+  inviteToken: string | null;
+}
+
+const ADMIN_PATH_TO_TAB: Record<string, AdminTab> = {
+  '': 'overview',
+  overview: 'overview',
+  calendar: 'calendar',
+  photos: 'photos',
+  messages: 'messages',
+  invitations: 'invitations',
+  family: 'family',
+  gallery: 'gallery',
+  settings: 'settings',
+  account: 'account',
+};
+
+function parseRoute(pathname: string): ParsedLocation {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/login') {
+    return { route: 'login', adminTab: 'overview', inviteToken: null };
+  }
+  if (clean === '/signup') {
+    return { route: 'signup', adminTab: 'overview', inviteToken: null };
+  }
+  if (clean === '/forgot-password') {
+    return { route: 'forgot-password', adminTab: 'overview', inviteToken: null };
+  }
+  if (clean === '/reset-password') {
+    return { route: 'reset-password', adminTab: 'overview', inviteToken: null };
+  }
+  if (clean.startsWith('/invite/')) {
+    const tokenPart = clean.slice('/invite/'.length).split('/')[0] || '';
+    return {
+      route: 'invite',
+      adminTab: 'overview',
+      inviteToken: tokenPart ? decodeURIComponent(tokenPart) : null,
+    };
+  }
+  if (clean === '/admin' || clean.startsWith('/admin/')) {
+    const sub = clean.slice('/admin'.length).replace(/^\/+/, '').split('/')[0] || '';
+    const tab = ADMIN_PATH_TO_TAB[sub] || 'overview';
+    return { route: 'admin', adminTab: tab, inviteToken: null };
+  }
+  if (clean === '/memories' || clean.startsWith('/memories/') || clean === '/gallery') {
+    return { route: 'memories', adminTab: 'overview', inviteToken: null };
+  }
+  if (clean === '/calendar' || clean.startsWith('/calendar/')) {
+    return { route: 'calendar', adminTab: 'overview', inviteToken: null };
+  }
+  return { route: 'home', adminTab: 'overview', inviteToken: null };
+}
+
+function buildPathForRoute(route: AppRoute, adminTab: AdminTab = 'overview'): string {
+  if (route === 'login') return '/login';
+  if (route === 'signup') return '/signup';
+  if (route === 'forgot-password') return '/forgot-password';
+  if (route === 'reset-password') return '/reset-password';
+  if (route === 'memories') return '/memories';
+  if (route === 'calendar') return '/calendar';
+  if (route === 'admin') {
+    return adminTab === 'overview' ? '/admin' : `/admin/${adminTab}`;
+  }
+  return '/';
 }
 
 function AppContent() {
   const { notify, confirm } = useToast();
 
-  const [route, setRoute] = useState<PublicRoute>(() =>
-    resolveRouteFromPath(window.location.pathname)
-  );
+  const initialLoc = useMemo(() => parseRoute(window.location.pathname), []);
+  const [route, setRoute] = useState<AppRoute>(initialLoc.route);
+  const [adminTab, setAdminTab] = useState<AdminTab>(initialLoc.adminTab);
+  const [inviteToken, setInviteToken] = useState<string | null>(initialLoc.inviteToken);
+
   const [publicData, setPublicData] = useState<PublicCalendarResponse | null>(null);
   const [publicLoading, setPublicLoading] = useState(true);
   const [publicError, setPublicError] = useState<string | null>(null);
@@ -72,26 +145,47 @@ function AppContent() {
   // Auth & Admin state
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
-  const [adminTab, setAdminTab] = useState<AdminTab>('dashboard');
   const [adminMobileOpen, setAdminMobileOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [adminStats, setAdminStats] = useState<DashboardStats | null>(null);
   const [adminSettings, setAdminSettings] = useState<CalendarSettings | null>(null);
   const [adminDays, setAdminDays] = useState<CalendarDayAdmin[]>([]);
+  const [adminActivity, setAdminActivity] = useState<ActivityLogRecord[]>([]);
   const [adminServerToday, setAdminServerToday] = useState<string>('');
   const [editingDay, setEditingDay] = useState<CalendarDayAdmin | null>(null);
 
-  const navigate = useCallback((nextRoute: PublicRoute) => {
-    setRoute(nextRoute);
-    const targetPath =
-      nextRoute === 'admin' ? '/admin' : nextRoute === 'memories' ? '/memories' : '/';
+  const navigate = useCallback(
+    (nextRoute: AppRoute, nextAdminTab: AdminTab = 'overview') => {
+      setRoute(nextRoute);
+      if (nextRoute === 'admin') {
+        setAdminTab(nextAdminTab);
+        setEditingDay(null);
+      }
+      const targetPath = buildPathForRoute(nextRoute, nextAdminTab);
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    []
+  );
+
+  const selectAdminTab = useCallback((tab: AdminTab) => {
+    setEditingDay(null);
+    setAdminTab(tab);
+    const targetPath = buildPathForRoute('admin', tab);
     if (window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   useEffect(() => {
-    const onPopState = () => setRoute(resolveRouteFromPath(window.location.pathname));
+    const onPopState = () => {
+      const parsed = parseRoute(window.location.pathname);
+      setRoute(parsed.route);
+      setAdminTab(parsed.adminTab);
+      setInviteToken(parsed.inviteToken);
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -115,6 +209,7 @@ function AppContent() {
       setAdminStats(overview.stats);
       setAdminSettings(overview.settings);
       setAdminDays(overview.days);
+      setAdminActivity(overview.recentActivity || []);
       setAdminServerToday(overview.serverToday);
     } catch (err) {
       notify((err as Error).message, 'error');
@@ -134,29 +229,35 @@ function AppContent() {
       }
       const status = await fetchAuthStatus();
       setAuthStatus(status);
-      if (status.authenticated) {
+      if (
+        status.authenticated &&
+        (status.user?.role === 'admin' || status.user?.role === 'parent')
+      ) {
         await loadAdminOverview();
       }
+      return status;
     } catch {
-      // ignore initial check error
+      return null;
     } finally {
       setAuthChecking(false);
     }
   }, [loadAdminOverview]);
 
-  // Verify invite token if present in URL query string on arrival
+  // Verify legacy ?invite= query string on arrival if present
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const invite = params.get('invite');
-    if (invite) {
-      verifyFamilyInvite(invite)
+    const inviteQuery = params.get('invite');
+    if (inviteQuery) {
+      verifyFamilyInvite(inviteQuery)
         .then(() => {
           notify('Welcome! Private family invitation accepted.', 'success');
-          window.history.replaceState({}, '', window.location.pathname);
+          window.history.replaceState({}, '', '/calendar');
+          setRoute('calendar');
           return loadPublic();
         })
         .catch((err) => {
           notify((err as Error).message, 'error');
+          void loadPublic();
         });
     } else {
       void loadPublic();
@@ -209,15 +310,32 @@ function AppContent() {
     const sb = getSupabaseClient();
     if (sb) await sb.auth.signOut();
     await logoutAdmin();
-    setAuthStatus((prev) => (prev ? { ...prev, authenticated: false, user: null } : null));
-    notify('Signed out of Parent Studio.', 'info');
-    navigate('calendar');
+    setAuthStatus((prev) =>
+      prev ? { ...prev, authenticated: false, user: null } : null
+    );
+    setAdminStats(null);
+    setAdminDays([]);
+    notify('Signed out.', 'info');
+    await loadPublic();
+    navigate('login');
+  };
+
+  const handlePostAuthRedirect = async (authenticatedUser?: UserProfile) => {
+    const freshStatus = await checkAuthAndInit();
+    await loadPublic();
+    const role = authenticatedUser?.role || freshStatus?.user?.role;
+    if (role === 'admin' || role === 'parent') {
+      navigate('admin', 'overview');
+    } else {
+      navigate('calendar');
+    }
   };
 
   const handleAdminDeleteDay = async (day: CalendarDayAdmin) => {
     const ok = await confirm({
       title: `Reset Day ${day.day_number}?`,
-      description: 'This deletes the uploaded photograph and clears the daily message for this door.',
+      description:
+        'This deletes the uploaded photograph and clears the daily message for this door.',
       confirmLabel: 'Delete Content',
       destructive: true,
     });
@@ -251,43 +369,134 @@ function AppContent() {
   };
 
   // ---------------------------------------------------------------------------
-  // Admin Route (/admin)
+  // Invitation Landing Route (/invite/:token)
+  // ---------------------------------------------------------------------------
+  if (route === 'invite') {
+    return (
+      <InvitationLandingPage
+        token={inviteToken || ''}
+        onAccepted={async () => {
+          await checkAuthAndInit();
+          await loadPublic();
+          navigate('calendar');
+        }}
+        onNavigateLogin={() => navigate('login')}
+      />
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Authentication Routes (/login, /forgot-password, /reset-password, /signup)
+  // ---------------------------------------------------------------------------
+  if (
+    route === 'login' ||
+    route === 'forgot-password' ||
+    route === 'reset-password'
+  ) {
+    const authMode: AuthPageMode =
+      route === 'forgot-password'
+        ? 'forgot'
+        : route === 'reset-password'
+        ? 'reset'
+        : 'login';
+    return (
+      <LoginPage
+        mode={authMode}
+        needsSetup={Boolean(authStatus?.needsSetup)}
+        supabaseConfigured={Boolean(authStatus?.supabaseConfigured)}
+        onAuthenticated={handlePostAuthRedirect}
+        onNavigateSignUp={() => navigate('signup')}
+        onNavigateMode={(nextMode) => {
+          if (nextMode === 'forgot') navigate('forgot-password');
+          else if (nextMode === 'reset') navigate('reset-password');
+          else navigate('login');
+        }}
+        onBackHome={() => navigate('home')}
+      />
+    );
+  }
+
+  if (route === 'signup') {
+    const pendingQueryInvite =
+      new URLSearchParams(window.location.search).get('invite') || undefined;
+    return (
+      <SignUpPage
+        inviteToken={pendingQueryInvite}
+        onRegistered={async ({ user, requiresEmailVerification }) => {
+          if (!requiresEmailVerification) {
+            await handlePostAuthRedirect(user);
+          }
+        }}
+        onNavigateLogin={() => navigate('login')}
+        onBackHome={() => navigate('home')}
+      />
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Admin Dashboard Routes (/admin/*)
   // ---------------------------------------------------------------------------
   if (route === 'admin') {
     if (authChecking) {
       return (
         <div className="min-h-screen bg-[#FAF8F3] flex items-center justify-center">
-          <p className="font-serif-display text-2xl text-[#7B7065]">Loading Parent Studio...</p>
+          <p className="font-serif-display text-2xl text-[#7B7065]">
+            Loading Parent Studio...
+          </p>
         </div>
       );
     }
 
-    if (!authStatus?.authenticated) {
+    if (!authStatus?.authenticated || !authStatus.user) {
       return (
         <LoginPage
+          mode="login"
           needsSetup={Boolean(authStatus?.needsSetup)}
           supabaseConfigured={Boolean(authStatus?.supabaseConfigured)}
-          onAuthenticated={async () => {
-            await checkAuthAndInit();
-            await loadPublic();
+          onAuthenticated={handlePostAuthRedirect}
+          onNavigateSignUp={() => navigate('signup')}
+          onNavigateMode={(nextMode) => {
+            if (nextMode === 'forgot') navigate('forgot-password');
+            else if (nextMode === 'reset') navigate('reset-password');
+            else navigate('login');
           }}
+          onBackHome={() => navigate('home')}
+        />
+      );
+    }
+
+    // Strict RBAC check: family_member cannot enter Admin Dashboard
+    if (authStatus.user.role !== 'admin' && authStatus.user.role !== 'parent') {
+      return (
+        <AccessDeniedPage
+          variant="admin"
+          isAuthenticated
+          onNavigateLogin={() => navigate('login')}
           onBackToCalendar={() => navigate('calendar')}
         />
       );
     }
 
+    const isAdmin = authStatus.user.role === 'admin';
+    const effectiveTab: AdminTab =
+      !isAdmin &&
+      adminTab !== 'overview' &&
+      adminTab !== 'calendar' &&
+      adminTab !== 'gallery' &&
+      adminTab !== 'account'
+        ? 'overview'
+        : adminTab;
+
     return (
       <div className="min-h-screen bg-[#FAF8F3] flex flex-col lg:flex-row">
         <AdminSidebar
-          activeTab={adminTab}
-          userEmail={authStatus.user?.email || 'Parent Admin'}
+          activeTab={effectiveTab}
+          user={authStatus.user}
           mobileOpen={adminMobileOpen}
           onCloseMobile={() => setAdminMobileOpen(false)}
-          onSelectTab={(tab) => {
-            setEditingDay(null);
-            setAdminTab(tab);
-          }}
-          onViewPublic={() => {
+          onSelectTab={selectAdminTab}
+          onOpenShareModal={() => setShareModalOpen(true)}
+          onViewCalendar={() => {
             void loadPublic();
             navigate('calendar');
           }}
@@ -296,7 +505,7 @@ function AppContent() {
 
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Mobile Admin Header */}
-          <div className="lg:hidden sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-[#E8DED0] px-4 flex items-center justify-between">
+          <div className="lg:hidden sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-[#E8DED0] px-4 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setAdminMobileOpen(true)}
@@ -305,18 +514,32 @@ function AppContent() {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <span className="font-serif-display text-xl text-[#51483F]">Parent Studio</span>
-            <button
-              type="button"
-              onClick={() => navigate('calendar')}
-              className="text-xs font-medium text-[#A98B68] min-h-[44px] px-2"
-            >
-              Calendar
-            </button>
+            <span className="font-serif-display text-xl text-[#51483F] truncate">
+              Parent Studio
+            </span>
+            {isAdmin ? (
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(true)}
+                aria-label="Share My Advent Calendar"
+                className="min-h-[40px] px-3 rounded-xl bg-[#C4A477] text-white text-xs font-medium flex items-center gap-1.5 shrink-0"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Share</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate('calendar')}
+                className="text-xs font-medium text-[#A98B68] min-h-[44px] px-2"
+              >
+                Calendar
+              </button>
+            )}
           </div>
 
           <main className="flex-1 p-5 sm:p-8 lg:p-10 max-w-7xl w-full mx-auto">
-            {editingDay ? (
+            {editingDay && isAdmin ? (
               <DailyContentEditor
                 day={editingDay}
                 onBack={() => setEditingDay(null)}
@@ -325,22 +548,40 @@ function AppContent() {
                   await loadPublic();
                 }}
               />
-            ) : adminTab === 'dashboard' && adminStats && adminSettings ? (
+            ) : effectiveTab === 'overview' && adminStats && adminSettings ? (
               <AdminDashboard
                 stats={adminStats}
                 settings={adminSettings}
                 days={adminDays}
+                recentActivity={adminActivity}
                 serverToday={adminServerToday}
-                onNavigateTab={setAdminTab}
-                onEditDay={(day) => setEditingDay(day)}
+                userRole={authStatus.user.role}
+                onNavigateTab={selectAdminTab}
+                onEditDay={(day) => {
+                  if (isAdmin) setEditingDay(day);
+                }}
+                onOpenShareModal={() => setShareModalOpen(true)}
+                onPreviewCalendar={() => {
+                  void loadPublic();
+                  navigate('calendar');
+                }}
               />
-            ) : adminTab === 'calendar' ? (
+            ) : effectiveTab === 'calendar' ? (
               <CalendarManager
                 days={adminDays}
-                onEditDay={(day) => setEditingDay(day)}
-                onDeleteDay={handleAdminDeleteDay}
+                onEditDay={(day) => {
+                  if (isAdmin) setEditingDay(day);
+                  else notify('Parent view-only access cannot edit days.', 'info');
+                }}
+                onDeleteDay={async (day) => {
+                  if (!isAdmin) {
+                    notify('Only administrators can reset days.', 'error');
+                    return;
+                  }
+                  await handleAdminDeleteDay(day);
+                }}
               />
-            ) : adminTab === 'upload' ? (
+            ) : effectiveTab === 'photos' && isAdmin ? (
               <PhotoUploader
                 days={adminDays}
                 onUploaded={async () => {
@@ -348,14 +589,22 @@ function AppContent() {
                   await loadPublic();
                 }}
               />
-            ) : adminTab === 'gallery' ? (
+            ) : effectiveTab === 'gallery' ? (
               <AdminGalleryView
                 days={adminDays}
-                onEditDay={(day) => setEditingDay(day)}
-                onDeletePhoto={handleAdminDeletePhoto}
-                onGoToUpload={() => setAdminTab('upload')}
+                onEditDay={(day) => {
+                  if (isAdmin) setEditingDay(day);
+                }}
+                onDeletePhoto={async (day) => {
+                  if (!isAdmin) {
+                    notify('Only administrators can delete photos.', 'error');
+                    return;
+                  }
+                  await handleAdminDeletePhoto(day);
+                }}
+                onGoToUpload={() => selectAdminTab(isAdmin ? 'photos' : 'calendar')}
               />
-            ) : adminTab === 'messages' ? (
+            ) : effectiveTab === 'messages' && isAdmin ? (
               <MessagesManager
                 days={adminDays}
                 onDayUpdated={async () => {
@@ -363,7 +612,18 @@ function AppContent() {
                   await loadPublic();
                 }}
               />
-            ) : adminTab === 'settings' && adminSettings ? (
+            ) : effectiveTab === 'invitations' && isAdmin && adminSettings ? (
+              <FamilyInvitationsManager
+                calendarTitle={adminSettings.calendar_title}
+                babyName={adminSettings.baby_name}
+                onChanged={() => void loadAdminOverview()}
+              />
+            ) : effectiveTab === 'family' && isAdmin ? (
+              <FamilyMembersManager
+                onChanged={() => void loadAdminOverview()}
+                onGoToInvitations={() => selectAdminTab('invitations')}
+              />
+            ) : effectiveTab === 'settings' && isAdmin && adminSettings ? (
               <SettingsPanel
                 settings={adminSettings}
                 onSettingsSaved={async (updated) => {
@@ -371,6 +631,18 @@ function AppContent() {
                   await loadAdminOverview();
                   await loadPublic();
                 }}
+                onOpenInvitations={() => selectAdminTab('invitations')}
+                onOpenAccountSettings={() => selectAdminTab('account')}
+              />
+            ) : effectiveTab === 'account' ? (
+              <AccountSettingsPanel
+                user={authStatus.user}
+                onUserUpdated={(updatedUser) => {
+                  setAuthStatus((prev) =>
+                    prev ? { ...prev, user: updatedUser } : prev
+                  );
+                }}
+                onLogout={handleLogout}
               />
             ) : (
               <div className="py-12 text-center text-sm text-[#7B7065]">
@@ -379,12 +651,20 @@ function AppContent() {
             )}
           </main>
         </div>
+
+        <ShareCalendarModal
+          open={shareModalOpen}
+          calendarTitle={adminSettings?.calendar_title || '24 Little Moments'}
+          babyName={adminSettings?.baby_name || ''}
+          onClose={() => setShareModalOpen(false)}
+          onInvitationCreated={() => void loadAdminOverview()}
+        />
       </div>
     );
   }
 
   // ---------------------------------------------------------------------------
-  // Public Advent Calendar & Memory Gallery
+  // Protected Private Advent Calendar (/ , /calendar , /memories)
   // ---------------------------------------------------------------------------
   const calendarMeta = publicData?.calendar;
   const showSnow = Boolean(calendarMeta?.snow_enabled ?? true);
@@ -396,17 +676,22 @@ function AppContent() {
       <Header
         title={calendarMeta?.calendar_title || '24 Little Moments'}
         activeRoute={route}
-        onNavigate={navigate}
+        onNavigate={(next) => navigate(next)}
         musicEnabled={Boolean(calendarMeta?.music_enabled ?? true)}
         isMusicPlaying={isMusicPlaying}
         onToggleMusic={handleToggleMusic}
+        isAuthenticated={Boolean(authStatus?.authenticated)}
+        userRole={authStatus?.user?.role || null}
+        onLogout={handleLogout}
       />
 
       <main className="flex-1 relative z-20">
         {publicError ? (
           <div className="max-w-lg mx-auto my-16 px-4 text-center">
             <div className="bg-white border border-[#E8DED0] rounded-3xl p-8">
-              <h1 className="font-serif-display text-3xl text-[#51483F]">Unable to Load Calendar</h1>
+              <h1 className="font-serif-display text-3xl text-[#51483F]">
+                Unable to Load Calendar
+              </h1>
               <p className="mt-2 text-sm text-[#7B7065]">{publicError}</p>
               <button
                 type="button"
@@ -418,17 +703,29 @@ function AppContent() {
             </div>
           </div>
         ) : publicData?.requires_access ? (
-          <FamilyAccessGate
-            calendarTitle={calendarMeta?.calendar_title || '24 Little Moments'}
-            babyName={calendarMeta?.baby_name || ''}
-            accessMode={publicData.access_mode}
-            publicEnabled={publicData.public_calendar_enabled}
-            onUnlockPassword={async (pw) => {
-              await unlockWithFamilyPassword(pw);
-              await loadPublic();
-            }}
-            onGoToAdmin={() => navigate('admin')}
-          />
+          route === 'calendar' || route === 'memories' ? (
+            <AccessDeniedPage
+              variant="calendar"
+              reason={publicData.access_reason}
+              isAuthenticated={Boolean(authStatus?.authenticated)}
+              onNavigateLogin={() => navigate('login')}
+              onNavigateSignUp={() => navigate('signup')}
+            />
+          ) : (
+            <FamilyAccessGate
+              calendarTitle={calendarMeta?.calendar_title || '24 Little Moments'}
+              babyName={calendarMeta?.baby_name || ''}
+              accessMode={publicData.access_mode}
+              publicEnabled={publicData.public_calendar_enabled}
+              accessReason={publicData.access_reason}
+              onUnlockPassword={async (pw) => {
+                await unlockWithFamilyPassword(pw);
+                await loadPublic();
+              }}
+              onGoToLogin={() => navigate('login')}
+              onGoToSignUp={() => navigate('signup')}
+            />
+          )
         ) : route === 'memories' ? (
           <PhotoGallery
             days={publicData?.days || []}
@@ -450,9 +747,13 @@ function AppContent() {
               timezone={calendarMeta?.timezone || 'Europe/Bucharest'}
               countdownVisible={Boolean(calendarMeta?.countdown_visible ?? true)}
               todayAvailableNumber={todayAvailableDay?.day_number || null}
-              onOpenToday={() => todayAvailableDay && handleSelectPublicDay(todayAvailableDay)}
+              onOpenToday={() =>
+                todayAvailableDay && handleSelectPublicDay(todayAvailableDay)
+              }
               onExploreCalendar={() => {
-                document.getElementById('advent-grid')?.scrollIntoView({ behavior: 'smooth' });
+                document
+                  .getElementById('advent-grid')
+                  ?.scrollIntoView({ behavior: 'smooth' });
               }}
             />
 
@@ -469,8 +770,8 @@ function AppContent() {
       <footer className="relative z-20 border-t border-[#E8DED0] bg-[#FAF8F3] py-6 px-4 sm:px-6">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#7B7065]">
           <p>
-            {calendarMeta?.calendar_title || '24 Little Moments'} · Baby&apos;s First Christmas{' '}
-            {calendarMeta?.calendar_year || 2026}
+            {calendarMeta?.calendar_title || '24 Little Moments'} · Baby&apos;s First
+            Christmas {calendarMeta?.calendar_year || 2026}
           </p>
           <div className="flex items-center gap-4">
             <button
@@ -481,13 +782,25 @@ function AppContent() {
               Our Little Memories
             </button>
             <span aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => navigate('admin')}
-              className="hover:text-[#51483F] transition-colors"
-            >
-              Parent Studio
-            </button>
+            {authStatus?.authenticated &&
+            (authStatus.user?.role === 'admin' ||
+              authStatus.user?.role === 'parent') ? (
+              <button
+                type="button"
+                onClick={() => navigate('admin')}
+                className="hover:text-[#51483F] transition-colors"
+              >
+                Parent Studio
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate('login')}
+                className="hover:text-[#51483F] transition-colors"
+              >
+                Sign In
+              </button>
+            )}
           </div>
         </div>
       </footer>

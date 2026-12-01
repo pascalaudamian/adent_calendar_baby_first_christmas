@@ -2,6 +2,20 @@ export type DayStatus = 'empty' | 'draft' | 'scheduled' | 'published';
 
 export type AccessMode = 'public' | 'password' | 'invite';
 
+export type UserRole = 'admin' | 'parent' | 'family_member';
+
+export type InvitationStatus = 'pending' | 'accepted' | 'expired' | 'revoked';
+
+export type MemberAccessStatus = 'pending' | 'active' | 'revoked' | 'expired';
+
+export interface UserProfile {
+  id: string;
+  full_name: string;
+  email: string;
+  role: UserRole;
+  created_at?: string;
+}
+
 export interface CalendarSettings {
   id: string;
   baby_name: string;
@@ -62,7 +76,9 @@ export interface PublicCalendarResponse {
   public_calendar_enabled: boolean;
   server_today: string;
   timezone: string;
+  access_reason?: string;
   calendar: {
+    id?: string;
     baby_name: string;
     calendar_title: string;
     calendar_year: number;
@@ -87,25 +103,67 @@ export interface DashboardStats {
   draftDays: number;
   emptyDays: number;
   completionPercent: number;
+  invitedMembersCount: number;
+  acceptedInvitationsCount: number;
+  activeMembersCount: number;
   storageBackend: 'supabase' | 'local';
 }
 
-export interface InvitationLinkRecord {
+export interface FamilyInvitationRecord {
   id: string;
-  label: string;
+  calendar_id?: string;
+  invited_name: string;
+  invited_email: string;
   token_prefix: string;
-  revoked: boolean;
-  created_at: string;
+  status: InvitationStatus;
+  expires_at: string | null;
+  accepted_at: string | null;
+  revoked_at: string | null;
+  max_uses: number;
+  use_count: number;
   last_used_at: string | null;
+  created_at: string;
+}
+
+export interface InvitationPreviewResponse {
+  valid: boolean;
+  reason: 'valid' | 'invalid' | 'expired' | 'revoked' | 'exhausted';
+  invited_name: string;
+  calendar_title: string;
+  baby_name: string;
+  calendar_year: number;
+  expires_at: string | null;
+}
+
+export interface CalendarMemberRecord {
+  id: string;
+  calendar_id: string;
+  user_id: string | null;
+  invitation_id: string | null;
+  member_name: string;
+  member_email: string;
+  role: UserRole;
+  access_status: MemberAccessStatus;
+  last_access_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  invitation_prefix?: string | null;
+  invitation_status?: InvitationStatus | null;
+}
+
+export interface ActivityLogRecord {
+  id: string;
+  user_id: string | null;
+  calendar_id: string;
+  action: string;
+  details: Record<string, unknown>;
+  created_at: string;
 }
 
 export interface AuthStatusResponse {
   authenticated: boolean;
+  hasFamilyAccess: boolean;
   needsSetup: boolean;
   supabaseConfigured: boolean;
-  user: {
-    id: string;
-    email: string;
-    role: string;
-  } | null;
+  user: UserProfile | null;
 }

@@ -40,25 +40,44 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
     const check = await client.query<{
       calendars_tbl: string | null;
       calendar_view: string | null;
+      invitations_tbl: string | null;
+      members_tbl: string | null;
+      activity_tbl: string | null;
     }>(`
       SELECT
         to_regclass('public.calendars')::text AS calendars_tbl,
-        to_regclass('public.public_calendar_view')::text AS calendar_view
+        to_regclass('public.public_calendar_view')::text AS calendar_view,
+        to_regclass('public.family_invitations')::text AS invitations_tbl,
+        to_regclass('public.calendar_members')::text AS members_tbl,
+        to_regclass('public.activity_logs')::text AS activity_tbl
     `);
 
     const row = check.rows[0];
     if (!row?.calendars_tbl || !row?.calendar_view) {
-      const migrationPath = path.resolve(
+      const m004 = path.resolve(
         process.cwd(),
         'supabase',
         'migrations',
         '004_complete_schema_and_sync.sql'
       );
-      if (fs.existsSync(migrationPath)) {
-        const sql = fs.readFileSync(migrationPath, 'utf8');
+      if (fs.existsSync(m004)) {
+        const sql = fs.readFileSync(m004, 'utf8');
+        await client.query(sql);
+      }
+    }
+
+    if (!row?.invitations_tbl || !row?.members_tbl || !row?.activity_tbl) {
+      const m005 = path.resolve(
+        process.cwd(),
+        'supabase',
+        'migrations',
+        '005_auth_invitations_rbac.sql'
+      );
+      if (fs.existsSync(m005)) {
+        const sql = fs.readFileSync(m005, 'utf8');
         await client.query(sql);
         await client.query(`NOTIFY pgrst, 'reload schema';`);
-        console.log('Supabase SQL schema & 24-day calendar seed applied.');
+        console.log('Supabase auth, invitations & RBAC migration (005) applied.');
       }
     }
   } catch (err) {

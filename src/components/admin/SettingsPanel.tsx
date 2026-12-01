@@ -1,18 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { Copy, Link2, Ban, Eye, Check, KeyRound } from 'lucide-react';
-import type { AccessMode, CalendarSettings, InvitationLinkRecord } from '../../types/calendar';
-import {
-  createInvite,
-  fetchInvites,
-  resetAdminPassword,
-  revokeInvite,
-  updateAdminSettings,
-} from '../../lib/api';
+import React, { useState } from 'react';
+import { Eye, Check, MailPlus, UserCog, ArrowRight } from 'lucide-react';
+import type { AccessMode, CalendarSettings } from '../../types/calendar';
+import { updateAdminSettings } from '../../lib/api';
 import { useToast } from '../ToastContext';
 
 interface SettingsPanelProps {
   settings: CalendarSettings;
   onSettingsSaved: (updated: CalendarSettings) => void;
+  onOpenInvitations?: () => void;
+  onOpenAccountSettings?: () => void;
 }
 
 const TIMEZONE_OPTIONS = [
@@ -28,8 +24,13 @@ const TIMEZONE_OPTIONS = [
   'UTC',
 ];
 
-export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps) {
-  const { notify, confirm } = useToast();
+export function SettingsPanel({
+  settings,
+  onSettingsSaved,
+  onOpenInvitations,
+  onOpenAccountSettings,
+}: SettingsPanelProps) {
+  const { notify } = useToast();
 
   const [form, setForm] = useState({
     baby_name: settings.baby_name || '',
@@ -52,25 +53,6 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
 
   const [showPreview, setShowPreview] = useState(false);
   const [saving, setSaving] = useState(false);
-
-  // Invites state
-  const [invites, setInvites] = useState<InvitationLinkRecord[]>([]);
-  const [inviteLabel, setInviteLabel] = useState('');
-  const [latestCreatedUrl, setLatestCreatedUrl] = useState<string | null>(null);
-  const [creatingInvite, setCreatingInvite] = useState(false);
-
-  // Admin password change state
-  const [currentAdminPw, setCurrentAdminPw] = useState('');
-  const [newAdminPw, setNewAdminPw] = useState('');
-  const [updatingPw, setUpdatingPw] = useState(false);
-
-  useEffect(() => {
-    fetchInvites()
-      .then((res) => setInvites(res.invites))
-      .catch(() => {
-        // ignore if supabase not ready
-      });
-  }, []);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,61 +91,6 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
       notify((err as Error).message, 'error');
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleCreateInvite = async () => {
-    setCreatingInvite(true);
-    try {
-      const res = await createInvite(inviteLabel.trim() || 'Grandparents & Family');
-      const fullUrl = `${window.location.origin}/?invite=${encodeURIComponent(res.rawToken)}`;
-      setLatestCreatedUrl(fullUrl);
-      setInvites((prev) => [res.invite, ...prev]);
-      setInviteLabel('');
-      notify('Private invitation link created.', 'success');
-    } catch (err) {
-      notify((err as Error).message, 'error');
-    } finally {
-      setCreatingInvite(false);
-    }
-  };
-
-  const handleRevokeInvite = async (invite: InvitationLinkRecord) => {
-    const ok = await confirm({
-      title: `Revoke "${invite.label}"?`,
-      description: 'Anyone using this invitation link will immediately lose access to the calendar.',
-      confirmLabel: 'Revoke Link',
-      destructive: true,
-    });
-    if (!ok) return;
-
-    try {
-      await revokeInvite(invite.id);
-      setInvites((prev) =>
-        prev.map((i) => (i.id === invite.id ? { ...i, revoked: true } : i))
-      );
-      notify('Invitation link revoked.', 'success');
-    } catch (err) {
-      notify((err as Error).message, 'error');
-    }
-  };
-
-  const handleChangeAdminPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newAdminPw.length < 8) {
-      notify('New admin password must be at least 8 characters.', 'error');
-      return;
-    }
-    setUpdatingPw(true);
-    try {
-      await resetAdminPassword(currentAdminPw, newAdminPw);
-      setCurrentAdminPw('');
-      setNewAdminPw('');
-      notify('Administrator password updated.', 'success');
-    } catch (err) {
-      notify((err as Error).message, 'error');
-    } finally {
-      setUpdatingPw(false);
     }
   };
 
@@ -387,22 +314,17 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {[
               {
-                id: 'public' as AccessMode,
-                title: 'Public Calendar',
-                desc: 'Anyone with the URL can view unlocked memories.',
+                id: 'invite' as AccessMode,
+                title: 'Private Invitation Link (Recommended)',
+                desc: 'Only guests with an active invitation link or approved family account can view the calendar.',
               },
               {
                 id: 'password' as AccessMode,
-                title: 'Family Passphrase',
-                desc: 'Visitors enter a shared family password.',
-              },
-              {
-                id: 'invite' as AccessMode,
-                title: 'Private Invitation Link',
-                desc: 'Only guests with an active invite link can enter.',
+                title: 'Family Passphrase + Invitations',
+                desc: 'Guests may enter via a shared family passphrase or personal invitation link.',
               },
             ].map((opt) => (
               <button
@@ -410,7 +332,7 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
                 type="button"
                 onClick={() => setForm({ ...form, access_mode: opt.id })}
                 className={`p-4 rounded-xl border text-left transition-colors ${
-                  form.access_mode === opt.id
+                  form.access_mode === opt.id || (opt.id === 'invite' && form.access_mode === 'public')
                     ? 'bg-[#FAF8F3] border-[#C4A477]'
                     : 'bg-white border-[#E8DED0] hover:border-[#C4A477]/60'
                 }`}
@@ -451,127 +373,58 @@ export function SettingsPanel({ settings, onSettingsSaved }: SettingsPanelProps)
         </div>
       </form>
 
-      {/* Private Invitation Links Manager */}
-      <div className="bg-white border border-[#E8DED0] rounded-2xl p-6 space-y-5">
-        <div>
-          <h2 className="font-serif-display text-2xl text-[#51483F]">
-            Family Invitation Links
-          </h2>
-          <p className="text-xs text-[#7B7065] mt-1">
-            Generate personal invitation URLs for grandparents and close family, and revoke access anytime.
-          </p>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-3">
-          <input
-            type="text"
-            value={inviteLabel}
-            onChange={(e) => setInviteLabel(e.target.value)}
-            placeholder="Label (e.g. Grandma & Grandpa)"
-            className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
-          />
-          <button
-            type="button"
-            disabled={creatingInvite}
-            onClick={handleCreateInvite}
-            className="min-h-[44px] px-5 py-2 rounded-xl bg-[#FAF8F3] border border-[#C4A477] text-sm font-medium text-[#51483F] hover:bg-[#E8DED0]/40 flex items-center justify-center gap-2 whitespace-nowrap"
-          >
-            <Link2 className="w-4 h-4 text-[#A98B68]" />
-            <span>{creatingInvite ? 'Creating...' : 'Create Invite Link'}</span>
-          </button>
-        </div>
-
-        {latestCreatedUrl && (
-          <div className="p-4 rounded-xl bg-[#FAF8F3] border border-[#C4A477]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-[#A98B68]">
-                Copy this invitation link now (shown once for security):
-              </p>
-              <p className="mt-1 text-xs text-[#51483F] truncate">{latestCreatedUrl}</p>
+      {/* Dedicated Workspace Shortcuts */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="bg-white border border-[#E8DED0] rounded-2xl p-6 flex flex-col justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-[#A98B68]">
+              <MailPlus className="w-4 h-4" />
+              <span className="text-xs font-medium">Private Sharing</span>
             </div>
+            <h2 className="mt-1 font-serif-display text-2xl text-[#51483F]">
+              Family Invitations
+            </h2>
+            <p className="mt-1 text-xs text-[#7B7065] leading-relaxed">
+              Generate personal invitation links, share via WhatsApp or Email, set expirations, and revoke access anytime.
+            </p>
+          </div>
+          {onOpenInvitations && (
             <button
               type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(latestCreatedUrl);
-                notify('Invitation link copied to clipboard.', 'success');
-              }}
-              className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-white border border-[#E8DED0] text-xs font-medium text-[#51483F] flex items-center gap-1.5 shrink-0"
+              onClick={onOpenInvitations}
+              className="self-start min-h-[40px] px-4 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center gap-2"
             >
-              <Copy className="w-3.5 h-3.5" />
-              <span>Copy Link</span>
+              <span>Manage Invitations</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#A98B68]" />
             </button>
-          </div>
-        )}
+          )}
+        </div>
 
-        {invites.length > 0 && (
-          <div className="divide-y divide-[#E8DED0] border-t border-[#E8DED0]">
-            {invites.map((inv) => (
-              <div
-                key={inv.id}
-                className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm"
-              >
-                <div>
-                  <p className="font-medium text-[#51483F]">{inv.label}</p>
-                  <p className="text-xs text-[#7B7065]">
-                    Token {inv.token_prefix}… · Created {inv.created_at.slice(0, 10)} ·{' '}
-                    {inv.revoked ? 'Revoked' : 'Active'}
-                  </p>
-                </div>
-                {!inv.revoked && (
-                  <button
-                    type="button"
-                    onClick={() => handleRevokeInvite(inv)}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#E8DED0] hover:border-rose-300 hover:text-rose-700 text-xs font-medium text-[#7B7065] flex items-center gap-1.5"
-                  >
-                    <Ban className="w-3.5 h-3.5" />
-                    <span>Revoke</span>
-                  </button>
-                )}
-              </div>
-            ))}
+        <div className="bg-white border border-[#E8DED0] rounded-2xl p-6 flex flex-col justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-[#A98B68]">
+              <UserCog className="w-4 h-4" />
+              <span className="text-xs font-medium">Security & Profile</span>
+            </div>
+            <h2 className="mt-1 font-serif-display text-2xl text-[#51483F]">
+              Account Settings
+            </h2>
+            <p className="mt-1 text-xs text-[#7B7065] leading-relaxed">
+              Update your name, email address, or administrator password and inspect your active session status.
+            </p>
           </div>
-        )}
+          {onOpenAccountSettings && (
+            <button
+              type="button"
+              onClick={onOpenAccountSettings}
+              className="self-start min-h-[40px] px-4 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center gap-2"
+            >
+              <span>Open Account Settings</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#A98B68]" />
+            </button>
+          )}
+        </div>
       </div>
-
-      {/* Change Admin Password */}
-      <form
-        onSubmit={handleChangeAdminPassword}
-        className="bg-white border border-[#E8DED0] rounded-2xl p-6 space-y-4"
-      >
-        <div className="flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-[#A98B68]" />
-          <h2 className="font-serif-display text-2xl text-[#51483F]">
-            Administrator Password
-          </h2>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <input
-            type="password"
-            value={currentAdminPw}
-            onChange={(e) => setCurrentAdminPw(e.target.value)}
-            placeholder="Current password"
-            autoComplete="current-password"
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
-          />
-          <input
-            type="password"
-            value={newAdminPw}
-            onChange={(e) => setNewAdminPw(e.target.value)}
-            placeholder="New password (min 8 chars)"
-            autoComplete="new-password"
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
-          />
-        </div>
-
-        <button
-          type="submit"
-          disabled={updatingPw || !currentAdminPw || !newAdminPw}
-          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] disabled:opacity-50"
-        >
-          {updatingPw ? 'Updating...' : 'Update Admin Password'}
-        </button>
-      </form>
     </div>
   );
 }

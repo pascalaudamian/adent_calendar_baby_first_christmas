@@ -6,14 +6,26 @@ import cookieParser from 'cookie-parser';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
 import multer from 'multer';
-import type { AccessMode, DayStatus, PublicCalendarDay, PublicCalendarResponse } from '../src/types/calendar.ts';
+import type {
+  AccessMode,
+  DayStatus,
+  PublicCalendarDay,
+  PublicCalendarResponse,
+  UserProfile,
+} from '../src/types/calendar.ts';
 import { ensureSupabaseSchemaMigrated } from './migrate.ts';
-import { signToken, verifyMediaSignature, verifyToken, type TokenPayload } from './security.ts';
+import {
+  checkRateLimit,
+  signToken,
+  verifyMediaSignature,
+  verifyToken,
+  type TokenPayload,
+} from './security.ts';
 import { isSupabaseBackendConfigured, repository, resolveSafeUploadPath } from './store.ts';
 import { getTodayInTimezone, isDateUnlocked, isTodayInTimezone } from './timezone.ts';
 
 interface AuthenticatedRequest extends Request {
-  authUser?: TokenPayload;
+  authUser?: UserProfile;
 }
 
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -33,64 +45,180 @@ const upload = multer({
   },
 });
 
-const ADMIN_COOKIE_NAME = 'lm_admin_session';
+const AUTH_COOKIE_NAME = 'lm_admin_session';
+const FAMILY_COOKIE_NAME = 'lm_family_session';
 
-function extractAdminToken(req: Request): string | null {
+function getClientIp(req: Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.ip || 'unknown';
+}
+
+function cookieOptions(req: Request, maxAgeMs: number) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  return {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: (isHttps ? 'none' : 'lax') as 'none' | 'lax',
+    partitioned: isHttps,
+    maxAge: maxAgeMs,
+    path: '/',
+  };
+}
+
+function clearCookieHelper(req: Request, res: Response, name: string): void {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  res.clearCookie(name, {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: isHttps ? 'none' : 'lax',
+    partitioned: isHttps,
+    path: '/',
+  });
+}
+
+function extractAuthToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (header && header.startsWith('Bearer ')) {
     const bearer = header.slice(7).trim();
     if (bearer) return bearer;
   }
   const cookies = (req as Request & { cookies?: Record<string, string> }).cookies;
-  if (cookies && cookies[ADMIN_COOKIE_NAME]) {
-    return cookies[ADMIN_COOKIE_NAME];
+  if (cookies && cookies[AUTH_COOKIE_NAME]) {
+    return cookies[AUTH_COOKIE_NAME];
   }
   return null;
 }
 
-function setAdminSessionCookie(req: Request, res: Response, token: string): void {
-  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  res.cookie(ADMIN_COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: isHttps,
-    sameSite: isHttps ? 'none' : 'lax',
-    partitioned: isHttps,
-    maxAge: 1000 * 60 * 60 * 24 * 7,
-    path: '/',
-  });
+function extractFamilyToken(req: Request): string | null {
+  const headerToken = req.headers['x-family-token'];
+  if (typeof headerToken === 'string' && headerToken.trim()) {
+    return headerToken.trim();
+  }
+  const cookies = (req as Request & { cookies?: Record<string, string> }).cookies;
+  if (cookies && cookies[FAMILY_COOKIE_NAME]) {
+    return cookies[FAMILY_COOKIE_NAME];
+  }
+  return null;
 }
 
-async function resolveAdminSession(req: Request): Promise<TokenPayload | null> {
-  const token = extractAdminToken(req);
+async function resolveAuthenticatedUser(req: Request): Promise<UserProfile | null> {
+  const token = extractAuthToken(req);
   if (!token) return null;
 
   const localPayload = verifyToken(token);
-  if (localPayload && localPayload.role === 'admin') {
-    return localPayload;
+  if (localPayload && ['admin', 'parent', 'family_member'].includes(localPayload.role)) {
+    const profile = await repository.getUserProfile(localPayload.sub);
+    if (profile) return profile;
+    return {
+      id: localPayload.sub,
+      full_name: localPayload.fullName || '',
+      email: localPayload.email || '',
+      role: localPayload.role as UserProfile['role'],
+    };
   }
 
   if (isSupabaseBackendConfigured()) {
-    const sbUser = await repository.verifySupabaseAdminToken(token);
-    if (sbUser) {
-      return {
-        sub: sbUser.id,
-        email: sbUser.email,
-        role: 'admin',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-      };
-    }
+    const sbUser = await repository.verifySupabaseUserToken(token);
+    if (sbUser) return sbUser;
   }
+
   return null;
 }
 
-async function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+async function resolveValidFamilySession(
+  req: Request,
+  res: Response,
+  calendarId: string
+): Promise<{ valid: boolean; reason?: string; payload?: TokenPayload }> {
+  const rawToken = extractFamilyToken(req);
+  if (!rawToken) return { valid: false };
+
+  const payload = verifyToken(rawToken);
+  if (!payload || (payload.role !== 'family' && payload.role !== 'family_member')) {
+    clearCookieHelper(req, res, FAMILY_COOKIE_NAME);
+    return { valid: false, reason: 'invalid' };
+  }
+
+  // Enforce strict calendar scope: token cannot unlock a different calendar ID
+  if (payload.calendarId && payload.calendarId !== calendarId) {
+    return { valid: false, reason: 'invalid_calendar' };
+  }
+
+  // If invite-backed session, verify live revocation & expiration in DB on every request
+  if (payload.invitationId || payload.memberId) {
+    const stillActive = await repository.verifyActiveInviteSession(
+      calendarId,
+      payload.invitationId,
+      payload.memberId
+    );
+    if (!stillActive) {
+      clearCookieHelper(req, res, FAMILY_COOKIE_NAME);
+      return { valid: false, reason: 'revoked' };
+    }
+  }
+
+  return { valid: true, payload };
+}
+
+async function requireAuthenticated(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
   try {
-    const admin = await resolveAdminSession(req);
-    if (!admin) {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Authentication required. Please sign in.' });
+      return;
+    }
+    req.authUser = user;
+    next();
+  } catch {
+    res.status(401).json({ error: 'Authentication verification failed.' });
+  }
+}
+
+async function requireStudioRead(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Unauthorized. Please sign in.' });
+      return;
+    }
+    if (user.role !== 'admin' && user.role !== 'parent') {
+      res.status(403).json({ error: 'Forbidden: administrator or parent access required.' });
+      return;
+    }
+    req.authUser = user;
+    next();
+  } catch {
+    res.status(401).json({ error: 'Authentication verification failed.' });
+  }
+}
+
+async function requireAdminOnly(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
       res.status(401).json({ error: 'Unauthorized. Please sign in as administrator.' });
       return;
     }
-    req.authUser = admin;
+    if (user.role !== 'admin') {
+      res.status(403).json({ error: 'Forbidden: only administrators can perform this action.' });
+      return;
+    }
+    req.authUser = user;
     next();
   } catch {
     res.status(401).json({ error: 'Authentication verification failed.' });
@@ -114,7 +242,6 @@ export async function createApiApp(): Promise<Express> {
   const app = express();
   app.set('trust proxy', 1);
 
-  // Prevent search engine indexing across the private family app & media routes
   app.use((_req, res, next) => {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -124,7 +251,7 @@ export async function createApiApp(): Promise<Express> {
   app.use(cookieParser());
   app.use(express.json({ limit: '1mb' }));
 
-  // CSRF defense on mutating API routes when cookie auth may be present
+  // CSRF defense on mutating API routes
   app.use('/api', (req, res, next) => {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
       const hasCustomHeader = req.headers['x-requested-with'] === 'XMLHttpRequest';
@@ -171,19 +298,35 @@ export async function createApiApp(): Promise<Express> {
   });
 
   // ---------------------------------------------------------------------------
-  // Auth Routes
+  // Authentication & Registration Routes
   // ---------------------------------------------------------------------------
   app.get('/api/auth/status', async (req, res) => {
     try {
-      const state = await repository.getAdminAuthState();
-      const session = await resolveAdminSession(req);
+      const [state, user, settings] = await Promise.all([
+        repository.getAdminAuthState(),
+        resolveAuthenticatedUser(req),
+        repository.getCalendarSettings(),
+      ]);
+
+      let hasFamilyAccess = false;
+      if (user) {
+        if (user.role === 'admin' || user.role === 'parent') {
+          hasFamilyAccess = true;
+        } else {
+          hasFamilyAccess = await repository.hasActiveMemberAccess(settings.id, user.id);
+        }
+      }
+      if (!hasFamilyAccess) {
+        const fam = await resolveValidFamilySession(req, res, settings.id);
+        hasFamilyAccess = fam.valid;
+      }
+
       res.json({
-        authenticated: Boolean(session),
+        authenticated: Boolean(user),
+        hasFamilyAccess,
         needsSetup: state.needsSetup,
         supabaseConfigured: state.supabaseConfigured,
-        user: session
-          ? { id: session.sub, email: session.email || '', role: session.role }
-          : null,
+        user,
       });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
@@ -191,8 +334,18 @@ export async function createApiApp(): Promise<Express> {
   });
 
   app.post('/api/auth/setup', async (req, res) => {
+    const limit = checkRateLimit(`setup:${getClientIp(req)}`, 10, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({ error: 'Too many setup attempts. Please wait a few minutes.' });
+      return;
+    }
     try {
-      const { email, password } = req.body as { email?: string; password?: string };
+      const { email, password, fullName } = req.body as {
+        email?: string;
+        password?: string;
+        fullName?: string;
+      };
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
         res.status(400).json({ error: 'Please enter a valid email address.' });
         return;
@@ -201,48 +354,136 @@ export async function createApiApp(): Promise<Express> {
         res.status(400).json({ error: 'Password must be at least 8 characters long.' });
         return;
       }
-      const admin = await repository.claimInitialAdmin(email, password);
-      const token = signToken({ sub: admin.id, email: admin.email, role: 'admin' });
-      setAdminSessionCookie(req, res, token);
+      const admin = await repository.claimInitialAdmin(email, password, fullName);
+      const token = signToken({
+        sub: admin.id,
+        email: admin.email,
+        fullName: admin.full_name,
+        role: 'admin',
+      });
+      res.cookie(AUTH_COOKIE_NAME, token, cookieOptions(req, 1000 * 60 * 60 * 24 * 7));
       res.status(201).json({ token, user: admin });
     } catch (err) {
       res.status(403).json({ error: (err as Error).message });
     }
   });
 
-  app.post('/api/auth/login', async (req, res) => {
+  // Public Registration: strictly creates 'family_member' role, never 'admin'
+  app.post('/api/auth/signup', async (req, res) => {
+    const limit = checkRateLimit(`signup:${getClientIp(req)}`, 15, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({ error: 'Too many sign-up attempts. Please try again later.' });
+      return;
+    }
+
     try {
-      const { email, password } = req.body as { email?: string; password?: string };
+      const { fullName, email, password, acceptedTerms, inviteToken } = req.body as {
+        fullName?: string;
+        email?: string;
+        password?: string;
+        acceptedTerms?: boolean;
+        inviteToken?: string;
+      };
+
+      if (!fullName || fullName.trim().length < 2) {
+        res.status(400).json({ error: 'Please enter your full name.' });
+        return;
+      }
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        res.status(400).json({ error: 'Please enter a valid email address.' });
+        return;
+      }
+      if (!password || password.length < 8) {
+        res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+        return;
+      }
+      if (!acceptedTerms) {
+        res.status(400).json({ error: 'Please accept the terms and privacy policy to continue.' });
+        return;
+      }
+
+      const result = await repository.registerFamilyAccount({
+        fullName,
+        email,
+        password,
+        inviteToken,
+      });
+
+      if (result.requiresEmailVerification) {
+        res.status(201).json({
+          user: result.user,
+          requiresEmailVerification: true,
+          linkedToCalendar: result.linkedToCalendar,
+          token: null,
+        });
+        return;
+      }
+
+      const token = signToken({
+        sub: result.user.id,
+        email: result.user.email,
+        fullName: result.user.full_name,
+        role: 'family_member',
+      });
+      res.cookie(AUTH_COOKIE_NAME, token, cookieOptions(req, 1000 * 60 * 60 * 24 * 7));
+      res.status(201).json({
+        token,
+        user: result.user,
+        requiresEmailVerification: false,
+        linkedToCalendar: result.linkedToCalendar,
+      });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    const limit = checkRateLimit(`login:${getClientIp(req)}`, 20, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({ error: 'Too many sign-in attempts. Please wait a few minutes.' });
+      return;
+    }
+
+    try {
+      const { email, password, rememberMe } = req.body as {
+        email?: string;
+        password?: string;
+        rememberMe?: boolean;
+      };
       if (!email || !password) {
         res.status(400).json({ error: 'Email and password are required.' });
         return;
       }
-      const admin = await repository.verifyAdminLogin(email, password);
-      if (!admin) {
+      const user = await repository.verifyUserLogin(email, password);
+      if (!user) {
         res.status(401).json({ error: 'Invalid email or password.' });
         return;
       }
-      const token = signToken({ sub: admin.id, email: admin.email, role: 'admin' });
-      setAdminSessionCookie(req, res, token);
-      res.json({ token, user: admin });
+      const ttlSeconds = rememberMe ? 60 * 60 * 24 * 30 : 60 * 60 * 24 * 7;
+      const token = signToken(
+        {
+          sub: user.id,
+          email: user.email,
+          fullName: user.full_name,
+          role: user.role,
+        },
+        ttlSeconds
+      );
+      res.cookie(AUTH_COOKIE_NAME, token, cookieOptions(req, ttlSeconds * 1000));
+      res.json({ token, user });
     } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
+      res.status(401).json({ error: (err as Error).message });
     }
   });
 
   app.post('/api/auth/logout', (req, res) => {
-    const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
-    res.clearCookie(ADMIN_COOKIE_NAME, {
-      httpOnly: true,
-      secure: isHttps,
-      sameSite: isHttps ? 'none' : 'lax',
-      partitioned: isHttps,
-      path: '/',
-    });
+    clearCookieHelper(req, res, AUTH_COOKIE_NAME);
     res.json({ ok: true });
   });
 
-  app.post('/api/auth/reset-password', requireAdmin, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/auth/reset-password', requireAuthenticated, async (req: AuthenticatedRequest, res) => {
     try {
       const { currentPassword, newPassword } = req.body as {
         currentPassword?: string;
@@ -252,7 +493,7 @@ export async function createApiApp(): Promise<Express> {
         res.status(400).json({ error: 'Provide current password and a new password (min 8 chars).' });
         return;
       }
-      await repository.updateAdminPassword(req.authUser!.sub, currentPassword, newPassword);
+      await repository.updateUserPassword(req.authUser!.id, currentPassword, newPassword);
       res.json({ ok: true });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
@@ -260,67 +501,224 @@ export async function createApiApp(): Promise<Express> {
   });
 
   // ---------------------------------------------------------------------------
-  // Family Access Gate Routes
+  // Account Settings Routes (Any authenticated user)
   // ---------------------------------------------------------------------------
-  app.post('/api/family/unlock', async (req, res) => {
+  app.get('/api/account', requireAuthenticated, async (req: AuthenticatedRequest, res) => {
     try {
-      const { password } = req.body as { password?: string };
-      if (!password) {
-        res.status(400).json({ error: 'Please enter the family passphrase.' });
-        return;
-      }
-      const valid = await repository.verifyFamilyPassword(password);
-      if (!valid) {
-        res.status(401).json({ error: 'Incorrect family passphrase.' });
-        return;
-      }
-      const familyToken = signToken({ sub: 'family-guest', role: 'family' }, 60 * 60 * 24 * 14);
-      res.json({ token: familyToken });
+      const settings = await repository.getCalendarSettings();
+      const hasMemberAccess =
+        req.authUser!.role === 'admin' ||
+        req.authUser!.role === 'parent' ||
+        (await repository.hasActiveMemberAccess(settings.id, req.authUser!.id));
+      res.json({
+        user: req.authUser,
+        hasCalendarAccess: hasMemberAccess,
+        calendarTitle: settings.calendar_title,
+        sessionInfo: {
+          cookieProtected: true,
+          csrfProtected: true,
+          timezone: settings.timezone,
+        },
+      });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
   });
 
+  app.patch('/api/account', requireAuthenticated, async (req: AuthenticatedRequest, res) => {
+    try {
+      const { full_name, email } = req.body as { full_name?: string; email?: string };
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        res.status(400).json({ error: 'Please enter a valid email address.' });
+        return;
+      }
+      const updated = await repository.updateUserProfile(req.authUser!.id, {
+        full_name,
+        email,
+      });
+      const token = signToken({
+        sub: updated.id,
+        email: updated.email,
+        fullName: updated.full_name,
+        role: updated.role,
+      });
+      res.cookie(AUTH_COOKIE_NAME, token, cookieOptions(req, 1000 * 60 * 60 * 24 * 7));
+      res.json({ user: updated, token });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Private Family Invitation & Access Gate Routes (Rate-limited)
+  // ---------------------------------------------------------------------------
+  app.get('/api/invite/:token', async (req, res) => {
+    const limit = checkRateLimit(`invite-preview:${getClientIp(req)}`, 30, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({ error: 'Too many invitation checks. Please wait a moment.' });
+      return;
+    }
+
+    try {
+      const preview = await repository.previewInvitation(req.params.token || '');
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(preview);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/invite/:token/accept', async (req, res) => {
+    const limit = checkRateLimit(`invite-accept:${getClientIp(req)}`, 15, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({ error: 'Too many invitation attempts. Please wait a moment.' });
+      return;
+    }
+
+    try {
+      const authUser = await resolveAuthenticatedUser(req);
+      const accepted = await repository.acceptInvitation(req.params.token || '', authUser);
+      const familyToken = signToken(
+        {
+          sub: accepted.memberId,
+          role: 'family_member',
+          fullName: accepted.invitedName,
+          calendarId: accepted.calendarId,
+          invitationId: accepted.invitationId,
+          memberId: accepted.memberId,
+        },
+        60 * 60 * 24 * 14
+      );
+      res.cookie(FAMILY_COOKIE_NAME, familyToken, cookieOptions(req, 1000 * 60 * 60 * 24 * 14));
+      res.json({
+        ok: true,
+        token: familyToken,
+        calendarId: accepted.calendarId,
+        invitedName: accepted.invitedName,
+      });
+    } catch (err) {
+      res.status(401).json({ error: (err as Error).message });
+    }
+  });
+
   app.post('/api/family/verify-invite', async (req, res) => {
+    const limit = checkRateLimit(`invite-accept:${getClientIp(req)}`, 15, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({ error: 'Too many invitation attempts. Please wait a moment.' });
+      return;
+    }
+
     try {
       const { inviteToken } = req.body as { inviteToken?: string };
       if (!inviteToken) {
         res.status(400).json({ error: 'Invitation token is missing.' });
         return;
       }
-      const valid = await repository.verifyInviteToken(inviteToken);
-      if (!valid) {
-        res.status(401).json({ error: 'This invitation link is invalid or has been revoked.' });
+      const authUser = await resolveAuthenticatedUser(req);
+      const accepted = await repository.acceptInvitation(inviteToken, authUser);
+      const familyToken = signToken(
+        {
+          sub: accepted.memberId,
+          role: 'family_member',
+          fullName: accepted.invitedName,
+          calendarId: accepted.calendarId,
+          invitationId: accepted.invitationId,
+          memberId: accepted.memberId,
+        },
+        60 * 60 * 24 * 14
+      );
+      res.cookie(FAMILY_COOKIE_NAME, familyToken, cookieOptions(req, 1000 * 60 * 60 * 24 * 14));
+      res.json({ token: familyToken, calendarId: accepted.calendarId });
+    } catch (err) {
+      res.status(401).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/family/unlock', async (req, res) => {
+    const limit = checkRateLimit(`family-unlock:${getClientIp(req)}`, 20, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({ error: 'Too many passphrase attempts. Please wait a moment.' });
+      return;
+    }
+
+    try {
+      const { password } = req.body as { password?: string };
+      if (!password) {
+        res.status(400).json({ error: 'Please enter the family passphrase.' });
         return;
       }
-      const familyToken = signToken({ sub: 'family-invite', role: 'family' }, 60 * 60 * 24 * 14);
+      const result = await repository.verifyFamilyPassword(password);
+      if (!result.valid) {
+        res.status(401).json({ error: 'Incorrect family passphrase.' });
+        return;
+      }
+      const familyToken = signToken(
+        { sub: 'family-passphrase', role: 'family', calendarId: result.calendarId },
+        60 * 60 * 24 * 14
+      );
+      res.cookie(FAMILY_COOKIE_NAME, familyToken, cookieOptions(req, 1000 * 60 * 60 * 24 * 14));
       res.json({ token: familyToken });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
   });
 
+  app.post('/api/family/leave', (req, res) => {
+    clearCookieHelper(req, res, FAMILY_COOKIE_NAME);
+    res.json({ ok: true });
+  });
+
   // ---------------------------------------------------------------------------
-  // Public Advent Calendar API (STRICTLY ENFORCES DATE & ACCESS CONTROL)
+  // Private Calendar Data API (Strictly Authorized + Date-Enforced)
   // ---------------------------------------------------------------------------
-  app.get('/api/public/calendar', async (req, res) => {
+  const handleCalendarRequest = async (req: Request, res: Response) => {
     try {
       const settings = await repository.getCalendarSettings();
       const serverToday = getTodayInTimezone(settings.timezone);
 
-      const adminSession = await resolveAdminSession(req);
-      const familyHeader = req.headers['x-family-token'];
-      const familySession =
-        typeof familyHeader === 'string' ? verifyToken(familyHeader) : null;
-      const hasFamilyAccess =
-        Boolean(adminSession) || Boolean(familySession && familySession.role === 'family');
+      // Cross-calendar tampering defense if ?calendarId=... is passed
+      const requestedCalendarId =
+        typeof req.query.calendarId === 'string' ? req.query.calendarId.trim() : '';
+      if (requestedCalendarId && requestedCalendarId !== settings.id) {
+        res.status(403).json({ error: 'Forbidden: you are not authorized to access this calendar.' });
+        return;
+      }
 
-      const requiresAccess =
-        !settings.public_calendar_enabled
-          ? !adminSession
-          : settings.access_mode !== 'public' && !hasFamilyAccess;
+      const authUser = await resolveAuthenticatedUser(req);
+      let hasAccess = false;
+      let accessReason: string | undefined;
+
+      if (authUser) {
+        if (authUser.role === 'admin' || authUser.role === 'parent') {
+          hasAccess = true;
+        } else if (authUser.role === 'family_member') {
+          hasAccess = await repository.hasActiveMemberAccess(settings.id, authUser.id);
+        }
+      }
+
+      if (!hasAccess) {
+        const famCheck = await resolveValidFamilySession(req, res, settings.id);
+        hasAccess = famCheck.valid;
+        if (!famCheck.valid && famCheck.reason) {
+          accessReason = famCheck.reason;
+        }
+      }
+
+      // Strict private access rule: calendar content MUST NOT be publicly accessible
+      // without a valid invitation session, active family membership, or admin/parent session.
+      const requiresAccess = !settings.public_calendar_enabled
+        ? !(authUser?.role === 'admin' || authUser?.role === 'parent')
+        : !hasAccess;
+
+      const effectiveAccessMode =
+        settings.access_mode === 'password' ? 'password' : 'invite';
 
       const baseCalendar = {
+        id: settings.id,
         baby_name: settings.baby_name,
         calendar_title: settings.calendar_title,
         calendar_year: settings.calendar_year,
@@ -335,23 +733,33 @@ export async function createApiApp(): Promise<Express> {
         snow_enabled: settings.snow_enabled,
       };
 
+      res.setHeader('Cache-Control', 'no-store');
+
       if (requiresAccess) {
         const lockedPayload: PublicCalendarResponse = {
           requires_access: true,
-          access_mode: settings.access_mode,
+          access_mode: effectiveAccessMode,
           public_calendar_enabled: settings.public_calendar_enabled,
           server_today: serverToday,
           timezone: settings.timezone,
+          access_reason: accessReason,
           calendar: baseCalendar,
           days: [],
         };
+        if (req.path === '/api/calendar') {
+          res.status(401).json({
+            ...lockedPayload,
+            error: 'Private calendar access required. Please open your invitation link or sign in.',
+          });
+          return;
+        }
         res.json(lockedPayload);
         return;
       }
 
       const allDays = await repository.getPublicDaysWithSignedUrls(settings);
 
-      // NEVER return photo URLs, messages, titles, or captions for future or unpublished days!
+      // NEVER expose photos, titles, captions, or messages for future or unpublished days
       const sanitizedDays: PublicCalendarDay[] = allDays.map((day) => {
         const unlocked = isDateUnlocked(day.scheduled_date, settings.timezone);
         const isToday = isTodayInTimezone(day.scheduled_date, settings.timezone);
@@ -399,12 +807,14 @@ export async function createApiApp(): Promise<Express> {
         days: sanitizedDays,
       };
 
-      res.setHeader('Cache-Control', 'no-store');
       res.json(response);
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
-  });
+  };
+
+  app.get('/api/public/calendar', handleCalendarRequest);
+  app.get('/api/calendar', handleCalendarRequest);
 
   // ---------------------------------------------------------------------------
   // Signed Private Media Delivery Route (Local Persistent Mode)
@@ -467,19 +877,21 @@ export async function createApiApp(): Promise<Express> {
   });
 
   // ---------------------------------------------------------------------------
-  // Admin API Routes (Protected by requireAdmin)
+  // Admin Dashboard & Management API Routes (Strict RBAC)
   // ---------------------------------------------------------------------------
-  app.get('/api/admin/overview', requireAdmin, async (_req, res) => {
+  app.get('/api/admin/overview', requireStudioRead, async (_req, res) => {
     try {
-      const [stats, settings, days] = await Promise.all([
+      const [stats, settings, days, recentActivity] = await Promise.all([
         repository.getDashboardStats(),
         repository.getCalendarSettings(),
         repository.getAdminDays(),
+        repository.listRecentActivity(10),
       ]);
       res.json({
         stats,
         settings,
         days,
+        recentActivity,
         serverToday: getTodayInTimezone(settings.timezone),
       });
     } catch (err) {
@@ -487,7 +899,7 @@ export async function createApiApp(): Promise<Express> {
     }
   });
 
-  app.get('/api/admin/days', requireAdmin, async (_req, res) => {
+  app.get('/api/admin/days', requireStudioRead, async (_req, res) => {
     try {
       const days = await repository.getAdminDays();
       res.json({ days });
@@ -496,7 +908,7 @@ export async function createApiApp(): Promise<Express> {
     }
   });
 
-  app.put('/api/admin/days/:dayNumber', requireAdmin, async (req, res) => {
+  app.put('/api/admin/days/:dayNumber', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
     try {
       const dayNumber = Number(req.params.dayNumber);
       if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 31) {
@@ -518,20 +930,18 @@ export async function createApiApp(): Promise<Express> {
         res.status(400).json({ error: 'Invalid scheduled date format (expected YYYY-MM-DD)' });
         return;
       }
-      const updated = await repository.updateDayContent(dayNumber, {
-        photo_title,
-        message,
-        caption,
-        scheduled_date,
-        status,
-      });
+      const updated = await repository.updateDayContent(
+        dayNumber,
+        { photo_title, message, caption, scheduled_date, status },
+        req.authUser!.id
+      );
       res.json({ day: updated });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
   });
 
-  app.post('/api/admin/days/:dayNumber/photo', requireAdmin, (req, res) => {
+  app.post('/api/admin/days/:dayNumber/photo', requireAdminOnly, (req: AuthenticatedRequest, res) => {
     upload.single('photo')(req, res, async (uploadErr) => {
       if (uploadErr) {
         res.status(400).json({ error: uploadErr.message });
@@ -554,13 +964,18 @@ export async function createApiApp(): Promise<Express> {
           status?: DayStatus;
           allowDuplicate?: string;
         };
-        const result = await repository.uploadDayPhoto(dayNumber, req.file.buffer, {
-          photo_title: body.photo_title,
-          message: body.message,
-          caption: body.caption,
-          status: body.status,
-          allowDuplicate: body.allowDuplicate === 'true',
-        });
+        const result = await repository.uploadDayPhoto(
+          dayNumber,
+          req.file.buffer,
+          {
+            photo_title: body.photo_title,
+            message: body.message,
+            caption: body.caption,
+            status: body.status,
+            allowDuplicate: body.allowDuplicate === 'true',
+          },
+          req.authUser!.id
+        );
         res.status(201).json(result);
       } catch (err) {
         const msg = (err as Error).message;
@@ -573,35 +988,35 @@ export async function createApiApp(): Promise<Express> {
     });
   });
 
-  app.delete('/api/admin/days/:dayNumber/photo', requireAdmin, async (req, res) => {
+  app.delete('/api/admin/days/:dayNumber/photo', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
     try {
       const dayNumber = Number(req.params.dayNumber);
       if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 31) {
         res.status(400).json({ error: 'Invalid day number' });
         return;
       }
-      const day = await repository.deleteDayPhoto(dayNumber);
+      const day = await repository.deleteDayPhoto(dayNumber, req.authUser!.id);
       res.json({ day });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
   });
 
-  app.delete('/api/admin/days/:dayNumber', requireAdmin, async (req, res) => {
+  app.delete('/api/admin/days/:dayNumber', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
     try {
       const dayNumber = Number(req.params.dayNumber);
       if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 31) {
         res.status(400).json({ error: 'Invalid day number' });
         return;
       }
-      const day = await repository.resetDayContent(dayNumber);
+      const day = await repository.resetDayContent(dayNumber, req.authUser!.id);
       res.json({ day });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
   });
 
-  app.get('/api/admin/settings', requireAdmin, async (_req, res) => {
+  app.get('/api/admin/settings', requireStudioRead, async (_req, res) => {
     try {
       const settings = await repository.getCalendarSettings();
       res.json({ settings });
@@ -610,7 +1025,7 @@ export async function createApiApp(): Promise<Express> {
     }
   });
 
-  app.put('/api/admin/settings', requireAdmin, async (req, res) => {
+  app.put('/api/admin/settings', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
     try {
       const body = req.body as {
         baby_name?: string;
@@ -633,35 +1048,145 @@ export async function createApiApp(): Promise<Express> {
         res.status(400).json({ error: 'Invalid access mode' });
         return;
       }
-      const settings = await repository.updateSettings(body);
+      const settings = await repository.updateSettings(body, req.authUser!.id);
       res.json({ settings });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
   });
 
-  app.get('/api/admin/invites', requireAdmin, async (_req, res) => {
+  // ---------------------------------------------------------------------------
+  // Admin Invitations & Family Members Routes
+  // ---------------------------------------------------------------------------
+  app.get('/api/admin/invitations', requireAdminOnly, async (_req, res) => {
     try {
-      const invites = await repository.listInvites();
-      res.json({ invites });
+      const invitations = await repository.listFamilyInvitations();
+      res.json({ invitations });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
   });
 
-  app.post('/api/admin/invites', requireAdmin, async (req, res) => {
+  app.post('/api/admin/invitations', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
     try {
-      const { label } = req.body as { label?: string };
-      const result = await repository.createInvite(label || 'Family Invitation');
+      const body = req.body as {
+        invited_name?: string;
+        invited_email?: string;
+        expires_in_days?: number | null;
+        max_uses?: number;
+      };
+      if (body.invited_email && body.invited_email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.invited_email.trim())) {
+        res.status(400).json({ error: 'Please provide a valid recipient email address.' });
+        return;
+      }
+      const result = await repository.createFamilyInvitation({
+        invited_name: body.invited_name,
+        invited_email: body.invited_email,
+        expires_in_days: body.expires_in_days,
+        max_uses: body.max_uses,
+        created_by: req.authUser!.id,
+      });
       res.status(201).json(result);
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
   });
 
-  app.delete('/api/admin/invites/:id', requireAdmin, async (req, res) => {
+  app.post('/api/admin/invitations/:id/resend', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
     try {
-      await repository.revokeInvite(req.params.id);
+      const result = await repository.resendFamilyInvitation(req.params.id, req.authUser!.id);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/invitations/:id/revoke', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
+    try {
+      await repository.revokeFamilyInvitation(req.params.id, req.authUser!.id);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.delete('/api/admin/invitations/:id', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
+    try {
+      await repository.revokeFamilyInvitation(req.params.id, req.authUser!.id);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  // Backward-compatible legacy alias routes
+  app.get('/api/admin/invites', requireAdminOnly, async (_req, res) => {
+    try {
+      const invites = await repository.listFamilyInvitations();
+      res.json({ invites });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/invites', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
+    try {
+      const { label } = req.body as { label?: string };
+      const result = await repository.createFamilyInvitation({
+        invited_name: label || 'Family Invitation',
+        created_by: req.authUser!.id,
+      });
+      res.status(201).json({ invite: result.invitation, rawToken: result.rawToken });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.delete('/api/admin/invites/:id', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
+    try {
+      await repository.revokeFamilyInvitation(req.params.id, req.authUser!.id);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  // Family Members routes
+  app.get('/api/admin/members', requireAdminOnly, async (_req, res) => {
+    try {
+      const members = await repository.listCalendarMembers();
+      res.json({ members });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/members/:id/revoke', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
+    try {
+      await repository.revokeMemberAccess(req.params.id, req.authUser!.id);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.patch('/api/admin/members/:id/role', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
+    try {
+      const { role } = req.body as { role?: 'parent' | 'family_member' };
+      if (role !== 'parent' && role !== 'family_member') {
+        res.status(400).json({ error: 'Role must be parent or family_member' });
+        return;
+      }
+      await repository.updateMemberRole(req.params.id, role, req.authUser!.id);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.delete('/api/admin/members/:id', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
+    try {
+      await repository.removeMember(req.params.id, req.authUser!.id);
       res.json({ ok: true });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });

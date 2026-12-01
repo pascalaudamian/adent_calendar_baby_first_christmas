@@ -9,8 +9,10 @@ interface FamilyAccessGateProps {
   babyName: string;
   accessMode: AccessMode;
   publicEnabled: boolean;
+  accessReason?: string;
   onUnlockPassword: (password: string) => Promise<void>;
-  onGoToAdmin: () => void;
+  onGoToLogin: () => void;
+  onGoToSignUp: () => void;
 }
 
 export function FamilyAccessGate({
@@ -18,8 +20,10 @@ export function FamilyAccessGate({
   babyName,
   accessMode,
   publicEnabled,
+  accessReason,
   onUnlockPassword,
-  onGoToAdmin,
+  onGoToLogin,
+  onGoToSignUp,
 }: FamilyAccessGateProps) {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -80,9 +84,31 @@ export function FamilyAccessGate({
               This private advent calendar is currently paused by the parents while new memories are being prepared.
             </p>
           ) : accessMode === 'invite' ? (
-            <p className="mt-4 text-sm text-[#7B7065] leading-relaxed">
-              This calendar is shared by private family invitation link only. Please open the personal invitation link sent to you by the parents.
-            </p>
+            <div className="mt-4 space-y-4">
+              <p className="text-sm text-[#7B7065] leading-relaxed">
+                {accessReason === 'revoked'
+                  ? 'Your previous invitation session is no longer active. Please open a valid invitation link from the parents or sign in.'
+                  : 'This calendar is private and shared by invitation link only. Open the personal link sent by the parents, or sign in with your family account.'}
+              </p>
+
+              <div className="flex flex-col sm:flex-row gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={onGoToLogin}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors flex items-center justify-center gap-2"
+                >
+                  <span>Sign In</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onGoToSignUp}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] hover:border-[#C4A477] text-sm font-medium text-[#51483F] transition-colors"
+                >
+                  Create Family Account
+                </button>
+              </div>
+            </div>
           ) : (
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
               <p className="text-sm text-[#7B7065] leading-relaxed">
@@ -122,13 +148,13 @@ export function FamilyAccessGate({
           )}
 
           <div className="mt-6 pt-5 border-t border-[#E8DED0] flex items-center justify-between text-xs text-[#7B7065]">
-            <span>Protected from search indexing</span>
+            <span>Private · Never indexed</span>
             <button
               type="button"
-              onClick={onGoToAdmin}
+              onClick={onGoToLogin}
               className="text-[#A98B68] hover:text-[#51483F] font-medium transition-colors"
             >
-              Parent Studio Sign In
+              Account Sign In
             </button>
           </div>
         </div>

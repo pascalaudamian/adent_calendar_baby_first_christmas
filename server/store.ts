@@ -5,20 +5,23 @@ import sharp from 'sharp';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
   AccessMode,
+  ActivityLogRecord,
   CalendarDayAdmin,
+  CalendarMemberRecord,
   CalendarSettings,
   DashboardStats,
   DayStatus,
-  InvitationLinkRecord,
+  FamilyInvitationRecord,
+  InvitationPreviewResponse,
+  InvitationStatus,
+  UserProfile,
+  UserRole,
 } from '../src/types/calendar.ts';
 import { hashSecret, sha256Hex, signMediaUrl, verifySecret } from './security.ts';
 import { computeScheduledDate, isDateUnlocked, normalizeTimezone } from './timezone.ts';
 
-interface InternalAdminRecord {
-  id: string;
-  email: string;
+interface InternalUserRecord extends UserProfile {
   password_hash: string;
-  role: 'admin';
   created_at: string;
 }
 
@@ -27,16 +30,30 @@ interface InternalCalendarRecord extends CalendarSettings {
   created_at: string;
 }
 
-interface InternalInviteRecord extends InvitationLinkRecord {
+interface InternalInvitationRecord extends FamilyInvitationRecord {
   calendar_id: string;
   token_hash: string;
+  created_by: string | null;
 }
 
 interface LocalDatabase {
-  admin: InternalAdminRecord | null;
+  admin: InternalUserRecord | null;
+  users?: InternalUserRecord[];
   calendar: InternalCalendarRecord;
   days: CalendarDayAdmin[];
-  invites: InternalInviteRecord[];
+  invites: Array<{
+    id: string;
+    calendar_id: string;
+    label: string;
+    token_hash: string;
+    token_prefix: string;
+    revoked: boolean;
+    created_at: string;
+    last_used_at: string | null;
+  }>;
+  familyInvitations?: InternalInvitationRecord[];
+  members?: CalendarMemberRecord[];
+  activityLogs?: ActivityLogRecord[];
 }
 
 const DATA_DIR = process.env.VERCEL
@@ -90,6 +107,26 @@ function getStorageBucketName(): string {
   return (process.env.SUPABASE_STORAGE_BUCKET || 'advent-photos').trim();
 }
 
+function normalizeUserRole(rawRole: string | null | undefined): UserRole {
+  if (rawRole === 'admin' || rawRole === 'parent' || rawRole === 'family_member') {
+    return rawRole;
+  }
+  return 'family_member';
+}
+
+function computeEffectiveInvitationStatus(inv: {
+  status: string;
+  revoked_at: string | null;
+  expires_at: string | null;
+  use_count: number;
+  max_uses: number;
+}): InvitationStatus {
+  if (inv.revoked_at || inv.status === 'revoked') return 'revoked';
+  if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) return 'expired';
+  if (inv.status === 'accepted' || inv.use_count > 0) return 'accepted';
+  return 'pending';
+}
+
 function createInitialCalendarAndDays(): { calendar: InternalCalendarRecord; days: CalendarDayAdmin[] } {
   const now = new Date().toISOString();
   const calendarId = crypto.randomUUID();
@@ -110,7 +147,7 @@ function createInitialCalendarAndDays(): { calendar: InternalCalendarRecord; day
     music_enabled: true,
     snow_enabled: true,
     public_calendar_enabled: true,
-    access_mode: 'public',
+    access_mode: 'invite',
     family_password_hash: null,
     is_active: true,
     created_at: now,
@@ -148,15 +185,24 @@ function readLocalDb(): LocalDatabase {
     const { calendar, days } = createInitialCalendarAndDays();
     const initial: LocalDatabase = {
       admin: null,
+      users: [],
       calendar,
       days,
       invites: [],
+      familyInvitations: [],
+      members: [],
+      activityLogs: [],
     };
     writeLocalDb(initial);
     return initial;
   }
   const raw = fs.readFileSync(DB_FILE, 'utf8');
-  return JSON.parse(raw) as LocalDatabase;
+  const parsed = JSON.parse(raw) as LocalDatabase;
+  if (!parsed.users) parsed.users = parsed.admin ? [parsed.admin] : [];
+  if (!parsed.familyInvitations) parsed.familyInvitations = [];
+  if (!parsed.members) parsed.members = [];
+  if (!parsed.activityLogs) parsed.activityLogs = [];
+  return parsed;
 }
 
 function writeLocalDb(db: LocalDatabase): void {
@@ -182,7 +228,6 @@ async function processImageBuffers(rawBuffer: Buffer): Promise<{
   fileHash: string;
 }> {
   const fileHash = sha256Hex(rawBuffer);
-  // Auto-orient according to EXIF, strip sensitive EXIF/GPS metadata, optimize to JPEG
   const fullBuffer = await sharp(rawBuffer)
     .rotate()
     .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
@@ -199,6 +244,9 @@ async function processImageBuffers(rawBuffer: Buffer): Promise<{
 }
 
 export class CalendarRepository {
+  // ---------------------------------------------------------------------------
+  // Authentication & Profile Management (RBAC: admin | parent | family_member)
+  // ---------------------------------------------------------------------------
   async getAdminAuthState(): Promise<{
     needsSetup: boolean;
     supabaseConfigured: boolean;
@@ -223,11 +271,17 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
-    const needsSetup = !envAdminConfigured && db.admin === null;
+    const hasAdmin =
+      Boolean(db.admin) || Boolean(db.users?.some((u) => u.role === 'admin'));
+    const needsSetup = !envAdminConfigured && !hasAdmin;
     return { needsSetup, supabaseConfigured: false, envAdminConfigured };
   }
 
-  async claimInitialAdmin(email: string, password: string): Promise<{ id: string; email: string; role: 'admin' }> {
+  async claimInitialAdmin(
+    email: string,
+    password: string,
+    fullName = 'Calendar Administrator'
+  ): Promise<UserProfile> {
     const envEmail = process.env.ADMIN_EMAIL?.trim();
     const envPassword = process.env.ADMIN_PASSWORD?.trim();
     if (envEmail && envPassword) {
@@ -235,6 +289,7 @@ export class CalendarRepository {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+    const cleanName = fullName.trim() || 'Calendar Administrator';
     const sb = getSupabaseAdminClient();
     if (sb) {
       const { count } = await sb
@@ -248,46 +303,276 @@ export class CalendarRepository {
         email: normalizedEmail,
         password,
         email_confirm: true,
+        user_metadata: { full_name: cleanName },
       });
       if (createErr || !created.user) {
         throw new Error(createErr?.message || 'Failed to create Supabase admin user');
       }
       const { error: profErr } = await sb.from('profiles').upsert({
         id: created.user.id,
+        full_name: cleanName,
         email: normalizedEmail,
         role: 'admin',
       });
       if (profErr) {
         throw new Error(profErr.message);
       }
-      return { id: created.user.id, email: normalizedEmail, role: 'admin' };
+      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      await this.logActivity(cal.id, created.user.id, 'admin_claimed', {
+        email: normalizedEmail,
+      });
+      return {
+        id: created.user.id,
+        full_name: cleanName,
+        email: normalizedEmail,
+        role: 'admin',
+      };
     }
 
     const db = readLocalDb();
-    if (db.admin !== null) {
+    if (db.admin !== null || db.users?.some((u) => u.role === 'admin')) {
       throw new Error('Initial administrator account has already been claimed');
     }
-    const admin: InternalAdminRecord = {
+    const admin: InternalUserRecord = {
       id: crypto.randomUUID(),
+      full_name: cleanName,
       email: normalizedEmail,
       password_hash: hashSecret(password),
       role: 'admin',
       created_at: new Date().toISOString(),
     };
     db.admin = admin;
+    db.users = [...(db.users || []), admin];
     writeLocalDb(db);
-    return { id: admin.id, email: admin.email, role: 'admin' };
+    return {
+      id: admin.id,
+      full_name: admin.full_name,
+      email: admin.email,
+      role: 'admin',
+    };
   }
 
-  async verifyAdminLogin(email: string, password: string): Promise<{ id: string; email: string; role: 'admin' } | null> {
+  /**
+   * Public user registration (/signup):
+   * SECURITY INVARIANT: Never creates 'admin' accounts. Always assigns 'family_member'.
+   */
+  async registerFamilyAccount(input: {
+    fullName: string;
+    email: string;
+    password: string;
+    inviteToken?: string;
+  }): Promise<{
+    user: UserProfile;
+    requiresEmailVerification: boolean;
+    linkedToCalendar: boolean;
+  }> {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const cleanName = input.fullName.trim();
+    const sb = getSupabaseAdminClient();
+
+    if (sb) {
+      // Check if an account already exists with this email
+      const { data: existingProfile } = await sb
+        .from('profiles')
+        .select('id')
+        .eq('email', normalizedEmail)
+        .maybeSingle();
+      if (existingProfile) {
+        throw new Error('An account with this email address already exists.');
+      }
+
+      // Use Supabase Auth signUp when anon client settings support email confirmation,
+      // falling back cleanly if signUp returns a user
+      const url = (
+        process.env.NEXT_PUBLIC_ADVENT_SUPABASE_URL ||
+        process.env.ADVENT_SUPABASE_URL ||
+        process.env.SUPABASE_URL ||
+        process.env.VITE_SUPABASE_URL ||
+        ''
+      ).trim();
+      const anonKey = (
+        process.env.NEXT_PUBLIC_ADVENT_SUPABASE_ANON_KEY ||
+        process.env.NEXT_PUBLIC_ADVENT_SUPABASE_PUBLISHABLE_KEY ||
+        process.env.ADVENT_SUPABASE_PUBLISHABLE_KEY ||
+        process.env.ADVENT_SUPABASE_ANON_KEY ||
+        process.env.VITE_SUPABASE_ANON_KEY ||
+        ''
+      ).trim();
+
+      let userId = '';
+      let requiresEmailVerification = false;
+
+      if (url && anonKey) {
+        const publicClient = createClient(url, anonKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { data: signUpData, error: signUpErr } = await publicClient.auth.signUp({
+          email: normalizedEmail,
+          password: input.password,
+          options: {
+            data: { full_name: cleanName },
+          },
+        });
+        if (signUpErr) {
+          throw new Error(signUpErr.message);
+        }
+        if (!signUpData.user) {
+          throw new Error('Registration could not be completed. Please try again.');
+        }
+        userId = signUpData.user.id;
+        // If identities array is empty in Supabase, email already exists
+        if (Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0) {
+          throw new Error('An account with this email address already exists.');
+        }
+        requiresEmailVerification = !signUpData.session;
+      } else {
+        const { data: created, error: createErr } = await sb.auth.admin.createUser({
+          email: normalizedEmail,
+          password: input.password,
+          email_confirm: true,
+          user_metadata: { full_name: cleanName },
+        });
+        if (createErr || !created.user) {
+          throw new Error(createErr?.message || 'Failed to register family account');
+        }
+        userId = created.user.id;
+      }
+
+      // Ensure profiles row exists with strict 'family_member' role (never admin)
+      await sb.from('profiles').upsert({
+        id: userId,
+        full_name: cleanName,
+        email: normalizedEmail,
+        role: 'family_member',
+      });
+
+      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      let linkedToCalendar = false;
+
+      // If registering with a valid invite token or matching an active pending invitation email, link member
+      if (input.inviteToken) {
+        try {
+          await this.acceptInvitation(input.inviteToken, {
+            id: userId,
+            full_name: cleanName,
+            email: normalizedEmail,
+            role: 'family_member',
+          });
+          linkedToCalendar = true;
+        } catch {
+          // ignore invalid optional invite token during signup
+        }
+      } else {
+        const { data: invitedByEmail } = await sb
+          .from('family_invitations')
+          .select('id, status, expires_at, revoked_at')
+          .eq('calendar_id', cal.id)
+          .ilike('invited_email', normalizedEmail)
+          .is('revoked_at', null)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (
+          invitedByEmail &&
+          (!invitedByEmail.expires_at ||
+            new Date(invitedByEmail.expires_at).getTime() > Date.now())
+        ) {
+          await sb.from('calendar_members').insert({
+            calendar_id: cal.id,
+            user_id: userId,
+            invitation_id: invitedByEmail.id,
+            member_name: cleanName,
+            member_email: normalizedEmail,
+            role: 'family_member',
+            access_status: 'active',
+            last_access_at: new Date().toISOString(),
+          });
+          await sb
+            .from('family_invitations')
+            .update({
+              status: 'accepted',
+              accepted_at: new Date().toISOString(),
+              last_used_at: new Date().toISOString(),
+            })
+            .eq('id', invitedByEmail.id);
+          linkedToCalendar = true;
+        }
+      }
+
+      await this.logActivity(cal.id, userId, 'family_account_registered', {
+        email: normalizedEmail,
+        linkedToCalendar,
+      });
+
+      return {
+        user: {
+          id: userId,
+          full_name: cleanName,
+          email: normalizedEmail,
+          role: 'family_member',
+        },
+        requiresEmailVerification,
+        linkedToCalendar,
+      };
+    }
+
+    // Local fallback mode
+    const db = readLocalDb();
+    if (db.users?.some((u) => u.email === normalizedEmail)) {
+      throw new Error('An account with this email address already exists.');
+    }
+    const newUser: InternalUserRecord = {
+      id: crypto.randomUUID(),
+      full_name: cleanName,
+      email: normalizedEmail,
+      password_hash: hashSecret(input.password),
+      role: 'family_member',
+      created_at: new Date().toISOString(),
+    };
+    db.users = [...(db.users || []), newUser];
+    writeLocalDb(db);
+
+    let linkedToCalendar = false;
+    if (input.inviteToken) {
+      try {
+        await this.acceptInvitation(input.inviteToken, {
+          id: newUser.id,
+          full_name: newUser.full_name,
+          email: newUser.email,
+          role: 'family_member',
+        });
+        linkedToCalendar = true;
+      } catch {
+        // ignore invalid optional invite token
+      }
+    }
+
+    return {
+      user: {
+        id: newUser.id,
+        full_name: newUser.full_name,
+        email: newUser.email,
+        role: 'family_member',
+      },
+      requiresEmailVerification: false,
+      linkedToCalendar,
+    };
+  }
+
+  async verifyUserLogin(email: string, password: string): Promise<UserProfile | null> {
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Check env-configured credentials first (takes precedence)
     const envEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
     const envPassword = process.env.ADMIN_PASSWORD;
-    if (envEmail && envPassword) {
-      if (normalizedEmail === envEmail && password === envPassword) {
-        return { id: 'env-admin', email: envEmail, role: 'admin' };
+    if (envEmail && envPassword && normalizedEmail === envEmail) {
+      if (password === envPassword) {
+        return {
+          id: 'env-admin',
+          full_name: 'Calendar Administrator',
+          email: envEmail,
+          role: 'admin',
+        };
       }
       return null;
     }
@@ -298,39 +583,200 @@ export class CalendarRepository {
         email: normalizedEmail,
         password,
       });
-      if (error || !data.user) return null;
+      if (error || !data.user) {
+        if (error?.message?.toLowerCase().includes('email not confirmed')) {
+          throw new Error('Please confirm your email address before signing in.');
+        }
+        return null;
+      }
       const { data: profile } = await sb
         .from('profiles')
-        .select('id, email, role')
+        .select('id, full_name, email, role, created_at')
         .eq('id', data.user.id)
-        .single();
-      if (!profile || profile.role !== 'admin') return null;
-      return { id: profile.id, email: profile.email, role: 'admin' };
+        .maybeSingle();
+
+      if (!profile) {
+        const fallbackName =
+          typeof data.user.user_metadata?.full_name === 'string'
+            ? data.user.user_metadata.full_name
+            : '';
+        await sb.from('profiles').upsert({
+          id: data.user.id,
+          full_name: fallbackName,
+          email: normalizedEmail,
+          role: 'family_member',
+        });
+        return {
+          id: data.user.id,
+          full_name: fallbackName,
+          email: normalizedEmail,
+          role: 'family_member',
+        };
+      }
+
+      return {
+        id: profile.id,
+        full_name: profile.full_name || '',
+        email: profile.email,
+        role: normalizeUserRole(profile.role),
+        created_at: profile.created_at,
+      };
     }
 
     const db = readLocalDb();
-    if (!db.admin) return null;
-    if (db.admin.email !== normalizedEmail) return null;
-    if (!verifySecret(password, db.admin.password_hash)) return null;
-    return { id: db.admin.id, email: db.admin.email, role: 'admin' };
+    const candidates = db.users || (db.admin ? [db.admin] : []);
+    const matched = candidates.find((u) => u.email === normalizedEmail);
+    if (!matched) return null;
+    if (!verifySecret(password, matched.password_hash)) return null;
+    return {
+      id: matched.id,
+      full_name: matched.full_name || '',
+      email: matched.email,
+      role: normalizeUserRole(matched.role),
+      created_at: matched.created_at,
+    };
   }
 
-  async verifySupabaseAdminToken(jwt: string): Promise<{ id: string; email: string; role: 'admin' } | null> {
+  async verifySupabaseUserToken(jwt: string): Promise<UserProfile | null> {
     const sb = getSupabaseAdminClient();
     if (!sb) return null;
     const { data: userData, error } = await sb.auth.getUser(jwt);
     if (error || !userData.user) return null;
     const { data: profile } = await sb
       .from('profiles')
-      .select('id, email, role')
+      .select('id, full_name, email, role, created_at')
       .eq('id', userData.user.id)
-      .single();
-    if (!profile || profile.role !== 'admin') return null;
-    return { id: profile.id, email: profile.email, role: 'admin' };
+      .maybeSingle();
+    if (!profile) {
+      return {
+        id: userData.user.id,
+        full_name:
+          typeof userData.user.user_metadata?.full_name === 'string'
+            ? userData.user.user_metadata.full_name
+            : '',
+        email: userData.user.email || '',
+        role: 'family_member',
+      };
+    }
+    return {
+      id: profile.id,
+      full_name: profile.full_name || '',
+      email: profile.email,
+      role: normalizeUserRole(profile.role),
+      created_at: profile.created_at,
+    };
   }
 
-  async updateAdminPassword(adminId: string, currentPassword: string, newPassword: string): Promise<void> {
-    if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
+  async getUserProfile(userId: string): Promise<UserProfile | null> {
+    if (userId === 'env-admin' && process.env.ADMIN_EMAIL) {
+      return {
+        id: 'env-admin',
+        full_name: 'Calendar Administrator',
+        email: process.env.ADMIN_EMAIL.trim(),
+        role: 'admin',
+      };
+    }
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const { data } = await sb
+        .from('profiles')
+        .select('id, full_name, email, role, created_at')
+        .eq('id', userId)
+        .maybeSingle();
+      if (!data) return null;
+      return {
+        id: data.id,
+        full_name: data.full_name || '',
+        email: data.email,
+        role: normalizeUserRole(data.role),
+        created_at: data.created_at,
+      };
+    }
+    const db = readLocalDb();
+    const user = (db.users || []).find((u) => u.id === userId) || (db.admin?.id === userId ? db.admin : null);
+    if (!user) return null;
+    return {
+      id: user.id,
+      full_name: user.full_name || '',
+      email: user.email,
+      role: normalizeUserRole(user.role),
+      created_at: user.created_at,
+    };
+  }
+
+  async updateUserProfile(
+    userId: string,
+    updates: { full_name?: string; email?: string }
+  ): Promise<UserProfile> {
+    if (userId === 'env-admin') {
+      throw new Error('Environment-configured administrator profile cannot be edited in UI.');
+    }
+    const cleanName = updates.full_name !== undefined ? updates.full_name.trim() : undefined;
+    const cleanEmail = updates.email !== undefined ? updates.email.trim().toLowerCase() : undefined;
+
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const patch: Record<string, string> = {};
+      if (cleanName !== undefined) patch.full_name = cleanName;
+      if (cleanEmail !== undefined) {
+        const { error: authErr } = await sb.auth.admin.updateUserById(userId, {
+          email: cleanEmail,
+          email_confirm: true,
+        });
+        if (authErr) throw new Error(authErr.message);
+        patch.email = cleanEmail;
+      }
+      if (cleanName !== undefined) {
+        await sb.auth.admin.updateUserById(userId, {
+          user_metadata: { full_name: cleanName },
+        });
+      }
+      const { data, error } = await sb
+        .from('profiles')
+        .update(patch)
+        .eq('id', userId)
+        .select('id, full_name, email, role, created_at')
+        .single();
+      if (error || !data) throw new Error(error?.message || 'Failed to update profile');
+      return {
+        id: data.id,
+        full_name: data.full_name || '',
+        email: data.email,
+        role: normalizeUserRole(data.role),
+        created_at: data.created_at,
+      };
+    }
+
+    const db = readLocalDb();
+    const user = (db.users || []).find((u) => u.id === userId);
+    if (!user) throw new Error('Account not found');
+    if (cleanName !== undefined) user.full_name = cleanName;
+    if (cleanEmail !== undefined) {
+      if ((db.users || []).some((u) => u.email === cleanEmail && u.id !== userId)) {
+        throw new Error('Email address is already in use');
+      }
+      user.email = cleanEmail;
+    }
+    if (db.admin?.id === userId) {
+      db.admin.full_name = user.full_name;
+      db.admin.email = user.email;
+    }
+    writeLocalDb(db);
+    return {
+      id: user.id,
+      full_name: user.full_name,
+      email: user.email,
+      role: normalizeUserRole(user.role),
+      created_at: user.created_at,
+    };
+  }
+
+  async updateUserPassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<void> {
+    if (userId === 'env-admin') {
       throw new Error('Admin password is managed by environment secrets');
     }
 
@@ -339,15 +785,15 @@ export class CalendarRepository {
       const { data: profile } = await sb
         .from('profiles')
         .select('id, email')
-        .eq('id', adminId)
+        .eq('id', userId)
         .single();
-      if (!profile) throw new Error('Admin account not found');
+      if (!profile) throw new Error('Account not found');
       const { error: verifyErr } = await sb.auth.signInWithPassword({
         email: profile.email,
         password: currentPassword,
       });
       if (verifyErr) throw new Error('Current password is incorrect');
-      const { error: updErr } = await sb.auth.admin.updateUserById(adminId, {
+      const { error: updErr } = await sb.auth.admin.updateUserById(userId, {
         password: newPassword,
       });
       if (updErr) throw new Error(updErr.message);
@@ -355,16 +801,56 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
-    if (!db.admin || db.admin.id !== adminId) {
-      throw new Error('Admin account not found');
-    }
-    if (!verifySecret(currentPassword, db.admin.password_hash)) {
+    const user = (db.users || []).find((u) => u.id === userId) || (db.admin?.id === userId ? db.admin : null);
+    if (!user) throw new Error('Account not found');
+    if (!verifySecret(currentPassword, user.password_hash)) {
       throw new Error('Current password is incorrect');
     }
-    db.admin.password_hash = hashSecret(newPassword);
+    user.password_hash = hashSecret(newPassword);
+    if (db.admin?.id === userId) db.admin.password_hash = user.password_hash;
     writeLocalDb(db);
   }
 
+  async hasActiveMemberAccess(calendarId: string, userId: string): Promise<boolean> {
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const { data: member } = await sb
+        .from('calendar_members')
+        .select('id, access_status, revoked_at, invitation_id')
+        .eq('calendar_id', calendarId)
+        .eq('user_id', userId)
+        .eq('access_status', 'active')
+        .is('revoked_at', null)
+        .limit(1)
+        .maybeSingle();
+      if (!member) return false;
+      if (member.invitation_id) {
+        const { data: inv } = await sb
+          .from('family_invitations')
+          .select('revoked_at, status, expires_at')
+          .eq('id', member.invitation_id)
+          .maybeSingle();
+        if (inv && (inv.revoked_at || inv.status === 'revoked')) return false;
+        if (inv?.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) return false;
+      }
+      return true;
+    }
+
+    const db = readLocalDb();
+    return Boolean(
+      db.members?.some(
+        (m) =>
+          m.calendar_id === calendarId &&
+          m.user_id === userId &&
+          m.access_status === 'active' &&
+          !m.revoked_at
+      )
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Calendar Seed & Settings
+  // ---------------------------------------------------------------------------
   private async ensureSupabaseCalendarSeeded(sb: SupabaseClient): Promise<InternalCalendarRecord> {
     const { data: existing } = await sb
       .from('calendars')
@@ -405,7 +891,7 @@ export class CalendarRepository {
       const msg = error?.message || 'Failed to initialize calendar in Supabase';
       if (msg.includes('schema cache') || msg.includes('does not exist')) {
         throw new Error(
-          'Supabase database tables are not created yet. Run supabase/migrations/004_complete_schema_and_sync.sql in your Supabase SQL Editor, or add ADVENT_POSTGRES_URL_NON_POOLING to Secrets for automatic migration.'
+          'Supabase database tables are not created yet. Run migrations 004 and 005 in your Supabase SQL Editor.'
         );
       }
       throw new Error(msg);
@@ -433,41 +919,362 @@ export class CalendarRepository {
     return { ...rest, has_family_password: Boolean(family_password_hash) };
   }
 
-  async verifyFamilyPassword(password: string): Promise<boolean> {
+  async verifyFamilyPassword(password: string): Promise<{ valid: boolean; calendarId: string }> {
     const sb = getSupabaseAdminClient();
     if (sb) {
       const cal = await this.ensureSupabaseCalendarSeeded(sb);
-      if (!cal.family_password_hash) return false;
-      return verifySecret(password, cal.family_password_hash);
+      if (!cal.family_password_hash) return { valid: false, calendarId: cal.id };
+      return { valid: verifySecret(password, cal.family_password_hash), calendarId: cal.id };
     }
     const db = readLocalDb();
-    if (!db.calendar.family_password_hash) return false;
-    return verifySecret(password, db.calendar.family_password_hash);
+    if (!db.calendar.family_password_hash) return { valid: false, calendarId: db.calendar.id };
+    return {
+      valid: verifySecret(password, db.calendar.family_password_hash),
+      calendarId: db.calendar.id,
+    };
   }
 
-  async verifyInviteToken(rawToken: string): Promise<boolean> {
-    const tokenHash = sha256Hex(rawToken.trim());
+  // ---------------------------------------------------------------------------
+  // Private Family Invitations & Member Access Verification
+  // ---------------------------------------------------------------------------
+  async previewInvitation(rawToken: string): Promise<InvitationPreviewResponse> {
+    const cleanToken = rawToken.trim();
+    const tokenHash = sha256Hex(cleanToken);
     const sb = getSupabaseAdminClient();
+
     if (sb) {
       const cal = await this.ensureSupabaseCalendarSeeded(sb);
-      const { data: invite } = await sb
-        .from('invitation_links')
-        .select('id, revoked')
-        .eq('calendar_id', cal.id)
+      const { data: inv } = await sb
+        .from('family_invitations')
+        .select('id, calendar_id, invited_name, status, expires_at, revoked_at, max_uses, use_count')
         .eq('token_hash', tokenHash)
         .maybeSingle();
-      if (!invite || invite.revoked) return false;
-      await sb.from('invitation_links').update({ last_used_at: new Date().toISOString() }).eq('id', invite.id);
-      return true;
+
+      if (!inv || inv.calendar_id !== cal.id) {
+        return {
+          valid: false,
+          reason: 'invalid',
+          invited_name: '',
+          calendar_title: cal.calendar_title,
+          baby_name: cal.baby_name,
+          calendar_year: cal.calendar_year,
+          expires_at: null,
+        };
+      }
+
+      let reason: InvitationPreviewResponse['reason'] = 'valid';
+      if (inv.revoked_at || inv.status === 'revoked') {
+        reason = 'revoked';
+      } else if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) {
+        reason = 'expired';
+      } else if (inv.use_count >= inv.max_uses) {
+        reason = 'exhausted';
+      }
+
+      return {
+        valid: reason === 'valid',
+        reason,
+        invited_name: inv.invited_name || '',
+        calendar_title: cal.calendar_title,
+        baby_name: cal.baby_name,
+        calendar_year: cal.calendar_year,
+        expires_at: inv.expires_at,
+      };
     }
+
     const db = readLocalDb();
-    const invite = db.invites.find((i) => i.token_hash === tokenHash && !i.revoked);
-    if (!invite) return false;
-    invite.last_used_at = new Date().toISOString();
-    writeLocalDb(db);
-    return true;
+    const cal = db.calendar;
+    const inv = (db.familyInvitations || []).find((i) => i.token_hash === tokenHash);
+    if (!inv || inv.calendar_id !== cal.id) {
+      return {
+        valid: false,
+        reason: 'invalid',
+        invited_name: '',
+        calendar_title: cal.calendar_title,
+        baby_name: cal.baby_name,
+        calendar_year: cal.calendar_year,
+        expires_at: null,
+      };
+    }
+
+    let reason: InvitationPreviewResponse['reason'] = 'valid';
+    if (inv.revoked_at || inv.status === 'revoked') {
+      reason = 'revoked';
+    } else if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) {
+      reason = 'expired';
+    } else if (inv.use_count >= inv.max_uses) {
+      reason = 'exhausted';
+    }
+
+    return {
+      valid: reason === 'valid',
+      reason,
+      invited_name: inv.invited_name || '',
+      calendar_title: cal.calendar_title,
+      baby_name: cal.baby_name,
+      calendar_year: cal.calendar_year,
+      expires_at: inv.expires_at,
+    };
   }
 
+  async acceptInvitation(
+    rawToken: string,
+    authenticatedUser?: UserProfile | null
+  ): Promise<{
+    calendarId: string;
+    invitationId: string;
+    memberId: string;
+    invitedName: string;
+  }> {
+    const cleanToken = rawToken.trim();
+    const tokenHash = sha256Hex(cleanToken);
+    const now = new Date().toISOString();
+    const sb = getSupabaseAdminClient();
+
+    if (sb) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const { data: inv } = await sb
+        .from('family_invitations')
+        .select('*')
+        .eq('token_hash', tokenHash)
+        .maybeSingle();
+
+      if (!inv || inv.calendar_id !== cal.id) {
+        throw new Error('This invitation link is invalid.');
+      }
+      if (inv.revoked_at || inv.status === 'revoked') {
+        throw new Error('This invitation link has been revoked by the parents.');
+      }
+      if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) {
+        await sb.from('family_invitations').update({ status: 'expired' }).eq('id', inv.id);
+        throw new Error('This invitation link has expired.');
+      }
+      if (inv.use_count >= inv.max_uses) {
+        throw new Error('This invitation link has reached its maximum number of uses.');
+      }
+
+      const nextUseCount = (inv.use_count || 0) + 1;
+      await sb
+        .from('family_invitations')
+        .update({
+          status: 'accepted',
+          accepted_at: inv.accepted_at || now,
+          last_used_at: now,
+          use_count: nextUseCount,
+        })
+        .eq('id', inv.id);
+
+      const memberName = authenticatedUser?.full_name || inv.invited_name || 'Family Guest';
+      const memberEmail = authenticatedUser?.email || inv.invited_email || '';
+
+      // Reuse existing active member row for same user or invitation where possible
+      let existingMemberQuery = sb
+        .from('calendar_members')
+        .select('id, access_status')
+        .eq('calendar_id', cal.id)
+        .eq('invitation_id', inv.id)
+        .is('revoked_at', null);
+
+      if (authenticatedUser?.id) {
+        existingMemberQuery = existingMemberQuery.eq('user_id', authenticatedUser.id);
+      }
+
+      const { data: existingMember } = await existingMemberQuery.limit(1).maybeSingle();
+      let memberId = '';
+
+      if (existingMember) {
+        memberId = existingMember.id;
+        await sb
+          .from('calendar_members')
+          .update({
+            last_access_at: now,
+            member_name: memberName,
+            member_email: memberEmail,
+            access_status: 'active',
+          })
+          .eq('id', existingMember.id);
+      } else {
+        const { data: createdMember, error: memErr } = await sb
+          .from('calendar_members')
+          .insert({
+            calendar_id: cal.id,
+            user_id: authenticatedUser?.id || null,
+            invitation_id: inv.id,
+            member_name: memberName,
+            member_email: memberEmail,
+            role: 'family_member',
+            access_status: 'active',
+            last_access_at: now,
+          })
+          .select('id')
+          .single();
+        if (memErr || !createdMember) {
+          throw new Error(memErr?.message || 'Failed to register family access');
+        }
+        memberId = createdMember.id;
+      }
+
+      await this.logActivity(cal.id, authenticatedUser?.id || null, 'invitation_accepted', {
+        invitationId: inv.id,
+        invitedName: memberName,
+      });
+
+      return {
+        calendarId: cal.id,
+        invitationId: inv.id,
+        memberId,
+        invitedName: memberName,
+      };
+    }
+
+    // Local mode
+    const db = readLocalDb();
+    const cal = db.calendar;
+    const inv = (db.familyInvitations || []).find((i) => i.token_hash === tokenHash);
+    if (!inv || inv.calendar_id !== cal.id) {
+      throw new Error('This invitation link is invalid.');
+    }
+    if (inv.revoked_at || inv.status === 'revoked') {
+      throw new Error('This invitation link has been revoked by the parents.');
+    }
+    if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) {
+      inv.status = 'expired';
+      writeLocalDb(db);
+      throw new Error('This invitation link has expired.');
+    }
+    if (inv.use_count >= inv.max_uses) {
+      throw new Error('This invitation link has reached its maximum number of uses.');
+    }
+
+    inv.status = 'accepted';
+    inv.accepted_at = inv.accepted_at || now;
+    inv.last_used_at = now;
+    inv.use_count += 1;
+
+    const memberName = authenticatedUser?.full_name || inv.invited_name || 'Family Guest';
+    const memberEmail = authenticatedUser?.email || inv.invited_email || '';
+    const existingMem = (db.members || []).find(
+      (m) =>
+        m.calendar_id === cal.id &&
+        m.invitation_id === inv.id &&
+        !m.revoked_at &&
+        (!authenticatedUser?.id || m.user_id === authenticatedUser.id)
+    );
+
+    let memberId = '';
+    if (existingMem) {
+      memberId = existingMem.id;
+      existingMem.last_access_at = now;
+      existingMem.access_status = 'active';
+      existingMem.member_name = memberName;
+      existingMem.member_email = memberEmail;
+    } else {
+      memberId = crypto.randomUUID();
+      db.members = [
+        ...(db.members || []),
+        {
+          id: memberId,
+          calendar_id: cal.id,
+          user_id: authenticatedUser?.id || null,
+          invitation_id: inv.id,
+          member_name: memberName,
+          member_email: memberEmail,
+          role: 'family_member',
+          access_status: 'active',
+          last_access_at: now,
+          revoked_at: null,
+          created_at: now,
+        },
+      ];
+    }
+
+    db.activityLogs = [
+      {
+        id: crypto.randomUUID(),
+        user_id: authenticatedUser?.id || null,
+        calendar_id: cal.id,
+        action: 'invitation_accepted',
+        details: { invitationId: inv.id, invitedName: memberName },
+        created_at: now,
+      },
+      ...(db.activityLogs || []),
+    ].slice(0, 100);
+
+    writeLocalDb(db);
+    return {
+      calendarId: cal.id,
+      invitationId: inv.id,
+      memberId,
+      invitedName: memberName,
+    };
+  }
+
+  /**
+   * Server-side session revocation check executed on every protected calendar/media request.
+   */
+  async verifyActiveInviteSession(
+    calendarId: string,
+    invitationId?: string,
+    memberId?: string
+  ): Promise<boolean> {
+    const sb = getSupabaseAdminClient();
+    const nowIso = new Date().toISOString();
+
+    if (sb) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      if (calendarId !== cal.id) return false;
+
+      if (invitationId) {
+        const { data: inv } = await sb
+          .from('family_invitations')
+          .select('id, status, revoked_at, expires_at')
+          .eq('id', invitationId)
+          .eq('calendar_id', cal.id)
+          .maybeSingle();
+        if (!inv || inv.revoked_at || inv.status === 'revoked') return false;
+        if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) return false;
+      }
+
+      if (memberId) {
+        const { data: mem } = await sb
+          .from('calendar_members')
+          .select('id, access_status, revoked_at')
+          .eq('id', memberId)
+          .eq('calendar_id', cal.id)
+          .maybeSingle();
+        if (!mem || mem.revoked_at || mem.access_status !== 'active') return false;
+        await sb.from('calendar_members').update({ last_access_at: nowIso }).eq('id', mem.id);
+      }
+
+      return Boolean(invitationId || memberId);
+    }
+
+    const db = readLocalDb();
+    if (calendarId !== db.calendar.id) return false;
+
+    if (invitationId) {
+      const inv = (db.familyInvitations || []).find(
+        (i) => i.id === invitationId && i.calendar_id === calendarId
+      );
+      if (!inv || inv.revoked_at || inv.status === 'revoked') return false;
+      if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) return false;
+    }
+
+    if (memberId) {
+      const mem = (db.members || []).find(
+        (m) => m.id === memberId && m.calendar_id === calendarId
+      );
+      if (!mem || mem.revoked_at || mem.access_status !== 'active') return false;
+      mem.last_access_at = nowIso;
+      writeLocalDb(db);
+    }
+
+    return Boolean(invitationId || memberId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Signed Media URLs & Admin Day Operations
+  // ---------------------------------------------------------------------------
   async getSignedUrlForDay(
     day: CalendarDayAdmin,
     scope: 'public' | 'admin'
@@ -534,7 +1341,11 @@ export class CalendarRepository {
   }
 
   async getDashboardStats(): Promise<DashboardStats> {
-    const days = await this.getAdminDays();
+    const [days, invitations, members] = await Promise.all([
+      this.getAdminDays(),
+      this.listFamilyInvitations(),
+      this.listCalendarMembers(),
+    ]);
     const totalDays = days.length;
     const uploadedPhotos = days.filter((d) => Boolean(d.storage_path)).length;
     const publishedDays = days.filter((d) => d.status === 'published').length;
@@ -543,6 +1354,11 @@ export class CalendarRepository {
     const emptyDays = days.filter((d) => d.status === 'empty').length;
     const readyCount = publishedDays + scheduledDays;
     const completionPercent = totalDays > 0 ? Math.round((readyCount / totalDays) * 100) : 0;
+
+    const invitedMembersCount = invitations.filter((i) => i.status !== 'revoked').length;
+    const acceptedInvitationsCount = invitations.filter((i) => i.status === 'accepted').length;
+    const activeMembersCount = members.filter((m) => m.access_status === 'active').length;
+
     return {
       totalDays,
       uploadedPhotos,
@@ -551,6 +1367,9 @@ export class CalendarRepository {
       draftDays,
       emptyDays,
       completionPercent,
+      invitedMembersCount,
+      acceptedInvitationsCount,
+      activeMembersCount,
       storageBackend: isSupabaseBackendConfigured() ? 'supabase' : 'local',
     };
   }
@@ -563,7 +1382,8 @@ export class CalendarRepository {
       caption?: string;
       scheduled_date?: string;
       status?: DayStatus;
-    }
+    },
+    actorUserId?: string
   ): Promise<CalendarDayAdmin> {
     const sb = getSupabaseAdminClient();
     const now = new Date().toISOString();
@@ -597,6 +1417,10 @@ export class CalendarRepository {
         .single();
 
       if (error || !updated) throw new Error(error?.message || 'Failed to update day');
+      await this.logActivity(cal.id, actorUserId || null, 'day_updated', {
+        dayNumber,
+        status: nextStatus,
+      });
       const urls = await this.getSignedUrlForDay(updated as CalendarDayAdmin, 'admin');
       return { ...(updated as CalendarDayAdmin), ...urls };
     }
@@ -616,6 +1440,17 @@ export class CalendarRepository {
       }
     }
     day.updated_at = now;
+    db.activityLogs = [
+      {
+        id: crypto.randomUUID(),
+        user_id: actorUserId || null,
+        calendar_id: db.calendar.id,
+        action: 'day_updated',
+        details: { dayNumber, status: day.status },
+        created_at: now,
+      },
+      ...(db.activityLogs || []),
+    ].slice(0, 100);
     writeLocalDb(db);
     const urls = await this.getSignedUrlForDay(day, 'admin');
     return { ...day, ...urls };
@@ -630,7 +1465,8 @@ export class CalendarRepository {
       caption?: string;
       status?: DayStatus;
       allowDuplicate?: boolean;
-    }
+    },
+    actorUserId?: string
   ): Promise<{ day: CalendarDayAdmin; duplicateOfDay: number | null }> {
     const { fullBuffer, thumbBuffer, fileHash } = await processImageBuffers(rawBuffer);
     const now = new Date().toISOString();
@@ -670,7 +1506,6 @@ export class CalendarRepository {
       });
       if (up2) throw new Error(up2.message);
 
-      // Remove previous files if replacing
       const toRemove = [target.storage_path, target.thumbnail_path].filter(Boolean) as string[];
       if (toRemove.length > 0) {
         await sb.storage.from(bucket).remove(toRemove);
@@ -697,6 +1532,11 @@ export class CalendarRepository {
         .single();
       if (error || !updated) throw new Error(error?.message || 'Failed to save photo record');
 
+      await this.logActivity(cal.id, actorUserId || null, 'photo_uploaded', {
+        dayNumber,
+        status: nextStatus,
+      });
+
       const urls = await this.getSignedUrlForDay(updated as CalendarDayAdmin, 'admin');
       return {
         day: { ...(updated as CalendarDayAdmin), ...urls },
@@ -704,7 +1544,6 @@ export class CalendarRepository {
       };
     }
 
-    // Local persistent storage mode
     const db = readLocalDb();
     const dup = db.days.find((d) => d.file_hash === fileHash && d.day_number !== dayNumber);
     if (dup && !metadata?.allowDuplicate) {
@@ -720,14 +1559,13 @@ export class CalendarRepository {
     fs.writeFileSync(fullAbs, fullBuffer);
     fs.writeFileSync(thumbAbs, thumbBuffer);
 
-    // Delete replaced files safely
     for (const oldPath of [day.storage_path, day.thumbnail_path]) {
       if (oldPath) {
         try {
           const oldAbs = resolveSafeUploadPath(oldPath);
           if (fs.existsSync(oldAbs)) fs.unlinkSync(oldAbs);
         } catch {
-          // ignore cleanup failure
+          // ignore
         }
       }
     }
@@ -746,13 +1584,24 @@ export class CalendarRepository {
       day.published_at = now;
     }
     day.updated_at = now;
+    db.activityLogs = [
+      {
+        id: crypto.randomUUID(),
+        user_id: actorUserId || null,
+        calendar_id: db.calendar.id,
+        action: 'photo_uploaded',
+        details: { dayNumber, status: nextStatus },
+        created_at: now,
+      },
+      ...(db.activityLogs || []),
+    ].slice(0, 100);
     writeLocalDb(db);
 
     const urls = await this.getSignedUrlForDay(day, 'admin');
     return { day: { ...day, ...urls }, duplicateOfDay: dup ? dup.day_number : null };
   }
 
-  async deleteDayPhoto(dayNumber: number): Promise<CalendarDayAdmin> {
+  async deleteDayPhoto(dayNumber: number, actorUserId?: string): Promise<CalendarDayAdmin> {
     const sb = getSupabaseAdminClient();
     const now = new Date().toISOString();
 
@@ -784,6 +1633,7 @@ export class CalendarRepository {
         .select('*')
         .single();
       if (error || !updated) throw new Error(error?.message || 'Failed to delete photo');
+      await this.logActivity(cal.id, actorUserId || null, 'photo_deleted', { dayNumber });
       return { ...(updated as CalendarDayAdmin), photo_url: null, thumbnail_url: null };
     }
 
@@ -813,33 +1663,40 @@ export class CalendarRepository {
     return { ...day };
   }
 
-  async resetDayContent(dayNumber: number): Promise<CalendarDayAdmin> {
-    await this.deleteDayPhoto(dayNumber);
-    return this.updateDayContent(dayNumber, {
-      photo_title: '',
-      message: '',
-      caption: '',
-      status: 'empty',
-    });
+  async resetDayContent(dayNumber: number, actorUserId?: string): Promise<CalendarDayAdmin> {
+    await this.deleteDayPhoto(dayNumber, actorUserId);
+    return this.updateDayContent(
+      dayNumber,
+      {
+        photo_title: '',
+        message: '',
+        caption: '',
+        status: 'empty',
+      },
+      actorUserId
+    );
   }
 
-  async updateSettings(input: {
-    baby_name?: string;
-    calendar_title?: string;
-    calendar_year?: number;
-    start_date?: string;
-    end_date?: string;
-    timezone?: string;
-    total_days?: number;
-    hero_title?: string;
-    hero_subtitle?: string;
-    countdown_visible?: boolean;
-    music_enabled?: boolean;
-    snow_enabled?: boolean;
-    public_calendar_enabled?: boolean;
-    access_mode?: AccessMode;
-    new_family_password?: string;
-  }): Promise<CalendarSettings> {
+  async updateSettings(
+    input: {
+      baby_name?: string;
+      calendar_title?: string;
+      calendar_year?: number;
+      start_date?: string;
+      end_date?: string;
+      timezone?: string;
+      total_days?: number;
+      hero_title?: string;
+      hero_subtitle?: string;
+      countdown_visible?: boolean;
+      music_enabled?: boolean;
+      snow_enabled?: boolean;
+      public_calendar_enabled?: boolean;
+      access_mode?: AccessMode;
+      new_family_password?: string;
+    },
+    actorUserId?: string
+  ): Promise<CalendarSettings> {
     const now = new Date().toISOString();
     const safeTz = input.timezone ? normalizeTimezone(input.timezone) : undefined;
     const sb = getSupabaseAdminClient();
@@ -874,7 +1731,6 @@ export class CalendarRepository {
         .single();
       if (error || !updated) throw new Error(error?.message || 'Failed to update settings');
 
-      // Recompute day schedule if start_date or total_days changed
       const targetStart = (updated as InternalCalendarRecord).start_date;
       const targetTotal = Math.min(31, Math.max(1, (updated as InternalCalendarRecord).total_days));
       if (
@@ -897,6 +1753,10 @@ export class CalendarRepository {
           .eq('calendar_id', cal.id)
           .gt('day_number', targetTotal);
       }
+
+      await this.logActivity(cal.id, actorUserId || null, 'settings_updated', {
+        accessMode: (updated as InternalCalendarRecord).access_mode,
+      });
 
       const { family_password_hash, ...rest } = updated as InternalCalendarRecord;
       return { ...rest, has_family_password: Boolean(family_password_hash) };
@@ -926,7 +1786,6 @@ export class CalendarRepository {
     }
     cal.updated_at = now;
 
-    // Sync days count & dates if start_date or total_days changed
     for (let d = 1; d <= cal.total_days; d++) {
       let day = db.days.find((x) => x.day_number === d);
       if (!day) {
@@ -955,95 +1814,424 @@ export class CalendarRepository {
       }
     }
     db.days = db.days.filter((d) => d.day_number <= cal.total_days);
-
     writeLocalDb(db);
     const { family_password_hash, ...rest } = cal;
     return { ...rest, has_family_password: Boolean(family_password_hash) };
   }
 
-  async listInvites(): Promise<InvitationLinkRecord[]> {
+  // ---------------------------------------------------------------------------
+  // Family Invitations Management (No plaintext tokens stored!)
+  // ---------------------------------------------------------------------------
+  async listFamilyInvitations(): Promise<FamilyInvitationRecord[]> {
     const sb = getSupabaseAdminClient();
     if (sb) {
       const cal = await this.ensureSupabaseCalendarSeeded(sb);
       const { data, error } = await sb
-        .from('invitation_links')
-        .select('id, label, token_prefix, revoked, created_at, last_used_at')
+        .from('family_invitations')
+        .select(
+          'id, calendar_id, invited_name, invited_email, token_prefix, status, expires_at, accepted_at, revoked_at, max_uses, use_count, last_used_at, created_at'
+        )
         .eq('calendar_id', cal.id)
         .order('created_at', { ascending: false });
       if (error) throw new Error(error.message);
-      return (data || []) as InvitationLinkRecord[];
+      return ((data || []) as FamilyInvitationRecord[]).map((row) => ({
+        ...row,
+        status: computeEffectiveInvitationStatus(row),
+      }));
     }
+
     const db = readLocalDb();
-    return [...db.invites]
+    return [...(db.familyInvitations || [])]
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
-      .map(({ token_hash: _h, calendar_id: _c, ...rest }) => rest);
+      .map(({ token_hash: _h, created_by: _cb, ...rest }) => ({
+        ...rest,
+        status: computeEffectiveInvitationStatus(rest),
+      }));
   }
 
-  async createInvite(label: string): Promise<{ invite: InvitationLinkRecord; rawToken: string }> {
-    const rawToken = crypto.randomBytes(24).toString('base64url');
+  async createFamilyInvitation(input: {
+    invited_name?: string;
+    invited_email?: string;
+    expires_in_days?: number | null;
+    max_uses?: number;
+    created_by?: string;
+  }): Promise<{ invitation: FamilyInvitationRecord; rawToken: string }> {
+    const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = sha256Hex(rawToken);
     const tokenPrefix = rawToken.slice(0, 8);
     const now = new Date().toISOString();
+    const invitedName = (input.invited_name || '').trim() || 'Family & Friends';
+    const invitedEmail = (input.invited_email || '').trim().toLowerCase();
+    const maxUses = Math.min(100, Math.max(1, Number(input.max_uses || 10)));
+    const expiresAt =
+      input.expires_in_days && input.expires_in_days > 0
+        ? new Date(Date.now() + input.expires_in_days * 86400 * 1000).toISOString()
+        : null;
 
     const sb = getSupabaseAdminClient();
     if (sb) {
       const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const validCreatedBy =
+        input.created_by && input.created_by !== 'env-admin' ? input.created_by : null;
+
       const { data, error } = await sb
-        .from('invitation_links')
+        .from('family_invitations')
         .insert({
           calendar_id: cal.id,
-          label: label.trim() || 'Family Invitation',
+          invited_name: invitedName,
+          invited_email: invitedEmail,
           token_hash: tokenHash,
           token_prefix: tokenPrefix,
+          created_by: validCreatedBy,
+          status: 'pending',
+          expires_at: expiresAt,
+          max_uses: maxUses,
+          use_count: 0,
         })
-        .select('id, label, token_prefix, revoked, created_at, last_used_at')
+        .select(
+          'id, calendar_id, invited_name, invited_email, token_prefix, status, expires_at, accepted_at, revoked_at, max_uses, use_count, last_used_at, created_at'
+        )
         .single();
-      if (error || !data) throw new Error(error?.message || 'Failed to create invite');
-      return { invite: data as InvitationLinkRecord, rawToken };
+      if (error || !data) throw new Error(error?.message || 'Failed to create invitation');
+
+      await this.logActivity(cal.id, validCreatedBy, 'invitation_created', {
+        invitedName,
+        invitedEmail,
+      });
+
+      return { invitation: data as FamilyInvitationRecord, rawToken };
     }
 
     const db = readLocalDb();
-    const record: InternalInviteRecord = {
+    const record: InternalInvitationRecord = {
       id: crypto.randomUUID(),
       calendar_id: db.calendar.id,
-      label: label.trim() || 'Family Invitation',
+      invited_name: invitedName,
+      invited_email: invitedEmail,
       token_hash: tokenHash,
       token_prefix: tokenPrefix,
-      revoked: false,
-      created_at: now,
+      created_by: input.created_by || null,
+      status: 'pending',
+      expires_at: expiresAt,
+      accepted_at: null,
+      revoked_at: null,
+      max_uses: maxUses,
+      use_count: 0,
       last_used_at: null,
+      created_at: now,
     };
-    db.invites.push(record);
+    db.familyInvitations = [record, ...(db.familyInvitations || [])];
     writeLocalDb(db);
-    const { token_hash: _h, calendar_id: _c, ...rest } = record;
-    return { invite: rest, rawToken };
+    const { token_hash: _h, created_by: _cb, ...rest } = record;
+    return { invitation: rest, rawToken };
   }
 
-  async revokeInvite(inviteId: string): Promise<void> {
+  async resendFamilyInvitation(
+    invitationId: string,
+    actorUserId?: string
+  ): Promise<{ invitation: FamilyInvitationRecord; rawToken: string }> {
+    const rawToken = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = sha256Hex(rawToken);
+    const tokenPrefix = rawToken.slice(0, 8);
+    const sb = getSupabaseAdminClient();
+
+    if (sb) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const { data: existing } = await sb
+        .from('family_invitations')
+        .select('*')
+        .eq('id', invitationId)
+        .eq('calendar_id', cal.id)
+        .single();
+      if (!existing) throw new Error('Invitation not found');
+
+      const nextExpiresAt =
+        existing.expires_at && new Date(existing.expires_at).getTime() <= Date.now()
+          ? new Date(Date.now() + 30 * 86400 * 1000).toISOString()
+          : existing.expires_at;
+
+      const { data: updated, error } = await sb
+        .from('family_invitations')
+        .update({
+          token_hash: tokenHash,
+          token_prefix: tokenPrefix,
+          status: 'pending',
+          revoked_at: null,
+          expires_at: nextExpiresAt,
+        })
+        .eq('id', invitationId)
+        .select(
+          'id, calendar_id, invited_name, invited_email, token_prefix, status, expires_at, accepted_at, revoked_at, max_uses, use_count, last_used_at, created_at'
+        )
+        .single();
+      if (error || !updated) throw new Error(error?.message || 'Failed to regenerate invitation');
+
+      await this.logActivity(cal.id, actorUserId || null, 'invitation_resent', {
+        invitationId,
+        invitedName: existing.invited_name,
+      });
+
+      return { invitation: updated as FamilyInvitationRecord, rawToken };
+    }
+
+    const db = readLocalDb();
+    const inv = (db.familyInvitations || []).find((i) => i.id === invitationId);
+    if (!inv) throw new Error('Invitation not found');
+    inv.token_hash = tokenHash;
+    inv.token_prefix = tokenPrefix;
+    inv.status = 'pending';
+    inv.revoked_at = null;
+    if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) {
+      inv.expires_at = new Date(Date.now() + 30 * 86400 * 1000).toISOString();
+    }
+    writeLocalDb(db);
+    const { token_hash: _h, created_by: _cb, ...rest } = inv;
+    return { invitation: rest, rawToken };
+  }
+
+  async revokeFamilyInvitation(invitationId: string, actorUserId?: string): Promise<void> {
+    const now = new Date().toISOString();
     const sb = getSupabaseAdminClient();
     if (sb) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb);
       const { error } = await sb
-        .from('invitation_links')
-        .update({ revoked: true })
-        .eq('id', inviteId);
+        .from('family_invitations')
+        .update({ status: 'revoked', revoked_at: now })
+        .eq('id', invitationId)
+        .eq('calendar_id', cal.id);
       if (error) throw new Error(error.message);
+
+      // Immediately revoke any calendar_members tied to this invitation
+      await sb
+        .from('calendar_members')
+        .update({ access_status: 'revoked', revoked_at: now })
+        .eq('invitation_id', invitationId)
+        .eq('calendar_id', cal.id);
+
+      await this.logActivity(cal.id, actorUserId || null, 'invitation_revoked', { invitationId });
+      return;
+    }
+
+    const db = readLocalDb();
+    const inv = (db.familyInvitations || []).find((i) => i.id === invitationId);
+    if (!inv) throw new Error('Invitation not found');
+    inv.status = 'revoked';
+    inv.revoked_at = now;
+    for (const mem of db.members || []) {
+      if (mem.invitation_id === invitationId) {
+        mem.access_status = 'revoked';
+        mem.revoked_at = now;
+      }
+    }
+    writeLocalDb(db);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Family Members Management
+  // ---------------------------------------------------------------------------
+  async listCalendarMembers(): Promise<CalendarMemberRecord[]> {
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const [{ data: members, error }, { data: invs }] = await Promise.all([
+        sb
+          .from('calendar_members')
+          .select('*')
+          .eq('calendar_id', cal.id)
+          .order('created_at', { ascending: false }),
+        sb
+          .from('family_invitations')
+          .select('id, token_prefix, status, revoked_at, expires_at, use_count, max_uses')
+          .eq('calendar_id', cal.id),
+      ]);
+      if (error) throw new Error(error.message);
+      const invMap = new Map((invs || []).map((i) => [i.id, i]));
+      return ((members || []) as CalendarMemberRecord[]).map((m) => {
+        const inv = m.invitation_id ? invMap.get(m.invitation_id) : null;
+        return {
+          ...m,
+          invitation_prefix: inv?.token_prefix || null,
+          invitation_status: inv ? computeEffectiveInvitationStatus(inv) : null,
+        };
+      });
+    }
+
+    const db = readLocalDb();
+    const invMap = new Map((db.familyInvitations || []).map((i) => [i.id, i]));
+    return [...(db.members || [])]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((m) => {
+        const inv = m.invitation_id ? invMap.get(m.invitation_id) : null;
+        return {
+          ...m,
+          invitation_prefix: inv?.token_prefix || null,
+          invitation_status: inv ? computeEffectiveInvitationStatus(inv) : null,
+        };
+      });
+  }
+
+  async revokeMemberAccess(memberId: string, actorUserId?: string): Promise<void> {
+    const now = new Date().toISOString();
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const { data: member } = await sb
+        .from('calendar_members')
+        .select('id, invitation_id, member_name')
+        .eq('id', memberId)
+        .eq('calendar_id', cal.id)
+        .maybeSingle();
+      if (!member) throw new Error('Family member record not found');
+
+      await sb
+        .from('calendar_members')
+        .update({ access_status: 'revoked', revoked_at: now })
+        .eq('id', memberId);
+
+      if (member.invitation_id) {
+        await sb
+          .from('family_invitations')
+          .update({ status: 'revoked', revoked_at: now })
+          .eq('id', member.invitation_id);
+      }
+
+      await this.logActivity(cal.id, actorUserId || null, 'member_access_revoked', {
+        memberId,
+        memberName: member.member_name,
+      });
+      return;
+    }
+
+    const db = readLocalDb();
+    const member = (db.members || []).find((m) => m.id === memberId);
+    if (!member) throw new Error('Family member record not found');
+    member.access_status = 'revoked';
+    member.revoked_at = now;
+    if (member.invitation_id) {
+      const inv = (db.familyInvitations || []).find((i) => i.id === member.invitation_id);
+      if (inv) {
+        inv.status = 'revoked';
+        inv.revoked_at = now;
+      }
+    }
+    writeLocalDb(db);
+  }
+
+  async removeMember(memberId: string, actorUserId?: string): Promise<void> {
+    await this.revokeMemberAccess(memberId, actorUserId);
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      await sb.from('calendar_members').delete().eq('id', memberId).eq('calendar_id', cal.id);
       return;
     }
     const db = readLocalDb();
-    const invite = db.invites.find((i) => i.id === inviteId);
-    if (!invite) throw new Error('Invitation link not found');
-    invite.revoked = true;
+    db.members = (db.members || []).filter((m) => m.id !== memberId);
     writeLocalDb(db);
   }
 
-  // Automatic scheduled-to-published promotion check when scheduled_date arrives
+  async updateMemberRole(
+    memberId: string,
+    role: 'parent' | 'family_member',
+    actorUserId?: string
+  ): Promise<void> {
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const { data: member } = await sb
+        .from('calendar_members')
+        .select('id, user_id, member_name')
+        .eq('id', memberId)
+        .eq('calendar_id', cal.id)
+        .maybeSingle();
+      if (!member) throw new Error('Family member record not found');
+
+      await sb.from('calendar_members').update({ role }).eq('id', memberId);
+      if (member.user_id) {
+        await sb
+          .from('profiles')
+          .update({ role })
+          .eq('id', member.user_id)
+          .neq('role', 'admin');
+      }
+      await this.logActivity(cal.id, actorUserId || null, 'member_role_updated', {
+        memberId,
+        memberName: member.member_name,
+        role,
+      });
+      return;
+    }
+
+    const db = readLocalDb();
+    const member = (db.members || []).find((m) => m.id === memberId);
+    if (!member) throw new Error('Family member record not found');
+    member.role = role;
+    if (member.user_id) {
+      const u = (db.users || []).find((x) => x.id === member.user_id);
+      if (u && u.role !== 'admin') u.role = role;
+    }
+    writeLocalDb(db);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Activity Logs
+  // ---------------------------------------------------------------------------
+  async logActivity(
+    calendarId: string,
+    userId: string | null,
+    action: string,
+    details: Record<string, unknown> = {}
+  ): Promise<void> {
+    const sb = getSupabaseAdminClient();
+    const safeUserId = userId && userId !== 'env-admin' ? userId : null;
+    if (sb) {
+      await sb.from('activity_logs').insert({
+        calendar_id: calendarId,
+        user_id: safeUserId,
+        action,
+        details,
+      });
+      return;
+    }
+    const db = readLocalDb();
+    db.activityLogs = [
+      {
+        id: crypto.randomUUID(),
+        user_id: safeUserId,
+        calendar_id: calendarId,
+        action,
+        details,
+        created_at: new Date().toISOString(),
+      },
+      ...(db.activityLogs || []),
+    ].slice(0, 100);
+    writeLocalDb(db);
+  }
+
+  async listRecentActivity(limit = 12): Promise<ActivityLogRecord[]> {
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const { data } = await sb
+        .from('activity_logs')
+        .select('*')
+        .eq('calendar_id', cal.id)
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      return (data || []) as ActivityLogRecord[];
+    }
+    const db = readLocalDb();
+    return (db.activityLogs || []).slice(0, limit);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Public / Family Days with Strict Date & Status Enforcement
+  // ---------------------------------------------------------------------------
   async getPublicDaysWithSignedUrls(calendar: CalendarSettings): Promise<CalendarDayAdmin[]> {
     const days = await this.getAdminDays();
     return Promise.all(
       days.map(async (day) => {
         const unlocked = isDateUnlocked(day.scheduled_date, calendar.timezone);
-        // Treat 'scheduled' whose date has arrived as published/available automatically,
-        // or 'published' whose date has arrived
         const isEligible =
           unlocked && (day.status === 'published' || day.status === 'scheduled');
         if (!isEligible) {
