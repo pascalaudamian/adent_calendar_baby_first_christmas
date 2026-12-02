@@ -286,15 +286,21 @@ export function DesignThemesPanel({
   return (
     <div className="space-y-6 pb-20">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#E8DED0]">
+      <div
+        className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b"
+        style={{ borderColor: 'var(--app-border)' }}
+      >
         <div>
-          <p className="text-xs font-medium text-[#A98B68]">
+          <p className="text-xs font-medium" style={{ color: 'var(--app-primary)' }}>
             {settings.calendar_title} · Independent Theme Studio
           </p>
-          <h1 className="mt-1 font-serif-display text-3xl sm:text-4xl font-medium text-[#51483F]">
+          <h1
+            className="mt-1 font-serif-display text-3xl sm:text-4xl font-medium"
+            style={{ color: 'var(--app-text)' }}
+          >
             Design &amp; Themes
           </h1>
-          <p className="mt-1 text-sm text-[#7B7065]">
+          <p className="mt-1 text-sm" style={{ color: 'var(--app-muted)' }}>
             Choose a curated holiday theme, build custom desktop &amp; mobile backgrounds, and fine-tune typography, frames, and atmosphere.
           </p>
         </div>
@@ -305,7 +311,7 @@ export function DesignThemesPanel({
               type="button"
               disabled={saving}
               onClick={handleResetToDefault}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#7B7065] hover:text-[#51483F] flex items-center gap-1.5"
+              className="app-btn-secondary min-h-[42px] px-3.5 py-2 text-xs font-medium flex items-center gap-1.5"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reset Default</span>
@@ -314,7 +320,7 @@ export function DesignThemesPanel({
               type="button"
               disabled={saving}
               onClick={handleSave}
-              className="min-h-[42px] px-5 py-2 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-xs font-medium flex items-center gap-1.5 disabled:opacity-60"
+              className="app-btn-primary min-h-[42px] px-5 py-2 text-xs font-medium flex items-center gap-1.5 disabled:opacity-60"
             >
               <Check className="w-3.5 h-3.5" />
               <span>{saving ? 'Saving...' : 'Apply & Save Changes'}</span>
@@ -325,8 +331,15 @@ export function DesignThemesPanel({
 
       {/* Permission Guard Banner */}
       {!canCustomize && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center gap-3 text-sm text-amber-900">
-          <Lock className="w-4 h-4 shrink-0 text-amber-700" />
+        <div
+          className="border rounded-2xl p-4 flex items-center gap-3 text-sm"
+          style={{
+            backgroundColor: 'var(--app-warning-soft)',
+            borderColor: 'var(--app-warning)',
+            color: 'var(--app-text)',
+          }}
+        >
+          <Lock className="w-4 h-4 shrink-0" style={{ color: 'var(--app-warning)' }} />
           <p>
             Theme customization is currently restricted for your role. Ask the calendar owner to enable <strong>Can Customize Theme</strong> under Family Members to save visual design changes.
           </p>
@@ -345,7 +358,13 @@ export function DesignThemesPanel({
       />
 
       {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap gap-1.5 p-1.5 bg-[#E8DED0]/45 rounded-2xl">
+      <div
+        className="flex flex-wrap gap-1.5 p-1.5 rounded-2xl border"
+        style={{
+          backgroundColor: 'var(--app-surface-tint)',
+          borderColor: 'var(--app-border)',
+        }}
+      >
         {SUB_TABS.map((t) => {
           const Icon = t.icon;
           const active = subTab === t.id;
@@ -355,12 +374,21 @@ export function DesignThemesPanel({
               type="button"
               onClick={() => setSubTab(t.id)}
               className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors ${
-                active
-                  ? 'bg-white text-[#51483F] shadow-xs'
-                  : 'text-[#7B7065] hover:text-[#51483F]'
+                active ? 'shadow-xs' : ''
               }`}
+              style={
+                active
+                  ? {
+                      backgroundColor: 'var(--app-surface)',
+                      color: 'var(--app-text)',
+                    }
+                  : { color: 'var(--app-muted)' }
+              }
             >
-              <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#A98B68]' : ''}`} />
+              <Icon
+                className="w-3.5 h-3.5"
+                style={{ color: active ? 'var(--app-primary)' : 'var(--app-muted)' }}
+              />
               <span>{t.label}</span>
             </button>
           );
@@ -372,10 +400,10 @@ export function DesignThemesPanel({
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="font-serif-display text-2xl text-[#51483F]">
+              <h2 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
                 Curated Theme Gallery
               </h2>
-              <p className="text-xs text-[#7B7065]">
+              <p className="text-xs" style={{ color: 'var(--app-muted)' }}>
                 Select any theme below to preview immediately above, then click Apply &amp; Save Changes.
               </p>
             </div>
@@ -391,12 +419,12 @@ export function DesignThemesPanel({
       {/* 2. CUSTOM BACKGROUND BUILDER */}
       {subTab === 'background' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 bg-white border border-[#E8DED0] rounded-2xl p-6 space-y-6">
+          <div className="lg:col-span-7 app-card p-6 space-y-6">
             <div>
-              <h2 className="font-serif-display text-2xl text-[#51483F]">
+              <h2 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
                 Background Source
               </h2>
-              <p className="text-xs text-[#7B7065] mt-0.5">
+              <p className="text-xs mt-0.5" style={{ color: 'var(--app-muted)' }}>
                 Customize your backdrop independently of the selected theme.
               </p>
             </div>
@@ -410,27 +438,40 @@ export function DesignThemesPanel({
                   { id: 'gradient', label: 'Gradient' },
                   { id: 'pattern', label: 'Pattern' },
                 ] as Array<{ id: BackgroundType; label: string }>
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  disabled={!canCustomize}
-                  onClick={() =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      background_type: opt.id,
-                    }))
-                  }
-                  className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-medium transition-colors ${
-                    draft.background_type === opt.id ||
-                    (opt.id === 'preset' && draft.background_type === 'theme')
-                      ? 'bg-[#FAF8F3] border-[#C4A477] text-[#51483F]'
-                      : 'bg-white border-[#E8DED0] text-[#7B7065] hover:border-[#C4A477]/60'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              ).map((opt) => {
+                const selected =
+                  draft.background_type === opt.id ||
+                  (opt.id === 'preset' && draft.background_type === 'theme');
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={!canCustomize}
+                    onClick={() =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        background_type: opt.id,
+                      }))
+                    }
+                    className="min-h-[42px] px-3 py-2 rounded-xl border text-xs font-medium transition-colors"
+                    style={
+                      selected
+                        ? {
+                            backgroundColor: 'var(--app-primary-soft)',
+                            borderColor: 'var(--app-primary)',
+                            color: 'var(--app-text)',
+                          }
+                        : {
+                            backgroundColor: 'var(--app-surface)',
+                            borderColor: 'var(--app-border)',
+                            color: 'var(--app-muted)',
+                          }
+                    }
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Preset Backdrops */}
@@ -451,21 +492,28 @@ export function DesignThemesPanel({
                           background_color: preset.isDark ? '#0E1F1A' : '#FAF8F3',
                         }))
                       }
-                      className={`p-3 rounded-xl border text-left transition-all flex items-center gap-3 ${
+                      className="p-3 rounded-xl border text-left transition-all flex items-center gap-3"
+                      style={
                         selected
-                          ? 'border-[#C4A477] bg-[#FAF8F3]'
-                          : 'border-[#E8DED0] hover:border-[#C4A477]/60'
-                      }`}
+                          ? {
+                              borderColor: 'var(--app-primary)',
+                              backgroundColor: 'var(--app-primary-soft)',
+                            }
+                          : {
+                              borderColor: 'var(--app-border)',
+                              backgroundColor: 'var(--app-surface)',
+                            }
+                      }
                     >
                       <span
                         className="w-11 h-11 rounded-lg border border-black/10 shrink-0"
                         style={{ background: preset.backgroundCss }}
                       />
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-[#51483F] truncate">
+                        <p className="text-xs font-medium truncate" style={{ color: 'var(--app-text)' }}>
                           {preset.name}
                         </p>
-                        <p className="text-[11px] text-[#7B7065] line-clamp-1">
+                        <p className="text-[11px] line-clamp-1" style={{ color: 'var(--app-muted)' }}>
                           {preset.description}
                         </p>
                       </div>
@@ -478,12 +526,18 @@ export function DesignThemesPanel({
             {/* Personal Desktop & Mobile Background Uploader */}
             {draft.background_type === 'image' && (
               <div className="space-y-4">
-                <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] cursor-pointer">
+                <label
+                  className="flex items-center justify-between gap-3 p-3.5 rounded-xl border cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--app-background)',
+                    borderColor: 'var(--app-border)',
+                  }}
+                >
                   <div>
-                    <p className="text-xs font-medium text-[#51483F]">
+                    <p className="text-xs font-medium" style={{ color: 'var(--app-text)' }}>
                       Use same background image on Mobile &amp; Desktop
                     </p>
-                    <p className="text-[11px] text-[#7B7065]">
+                    <p className="text-[11px]" style={{ color: 'var(--app-muted)' }}>
                       We automatically generate a lightweight &le; 960px mobile WebP variant from desktop uploads.
                     </p>
                   </div>
@@ -497,18 +551,31 @@ export function DesignThemesPanel({
                         use_same_background_on_mobile: e.target.checked,
                       }))
                     }
-                    className="w-4 h-4 accent-[#C4A477]"
+                    className="w-4 h-4"
+                    style={{ accentColor: 'var(--app-primary)' }}
                   />
                 </label>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Desktop Image Box */}
-                  <div className="p-4 rounded-xl border border-[#E8DED0] bg-[#FAF8F3]/60 space-y-3">
-                    <p className="text-xs font-medium text-[#51483F]">
+                  <div
+                    className="p-4 rounded-xl border space-y-3"
+                    style={{
+                      borderColor: 'var(--app-border)',
+                      backgroundColor: 'var(--app-background)',
+                    }}
+                  >
+                    <p className="text-xs font-medium" style={{ color: 'var(--app-text)' }}>
                       Desktop Background Image
                     </p>
                     {draft.background_image_url ? (
-                      <div className="aspect-[16/9] rounded-lg overflow-hidden border border-[#E8DED0] bg-white">
+                      <div
+                        className="aspect-[16/9] rounded-lg overflow-hidden border"
+                        style={{
+                          borderColor: 'var(--app-border)',
+                          backgroundColor: 'var(--app-surface)',
+                        }}
+                      >
                         <img
                           src={draft.background_image_url}
                           alt="Desktop background preview"
@@ -516,7 +583,14 @@ export function DesignThemesPanel({
                         />
                       </div>
                     ) : (
-                      <div className="aspect-[16/9] rounded-lg border border-dashed border-[#E8DED0] bg-white flex items-center justify-center text-xs text-[#7B7065]">
+                      <div
+                        className="aspect-[16/9] rounded-lg border border-dashed flex items-center justify-center text-xs"
+                        style={{
+                          borderColor: 'var(--app-border)',
+                          backgroundColor: 'var(--app-surface)',
+                          color: 'var(--app-muted)',
+                        }}
+                      >
                         No desktop image uploaded
                       </div>
                     )}
@@ -537,9 +611,9 @@ export function DesignThemesPanel({
                         type="button"
                         disabled={!canCustomize || uploadingDevice !== null}
                         onClick={() => desktopInputRef.current?.click()}
-                        className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center justify-center gap-1.5"
+                        className="app-btn-secondary flex-1 min-h-[38px] px-3 py-1.5 text-xs font-medium flex items-center justify-center gap-1.5"
                       >
-                        <Upload className="w-3.5 h-3.5 text-[#A98B68]" />
+                        <Upload className="w-3.5 h-3.5" style={{ color: 'var(--app-primary)' }} />
                         <span>
                           {uploadingDevice === 'desktop'
                             ? `${uploadPercent}%`
@@ -554,7 +628,11 @@ export function DesignThemesPanel({
                           disabled={!canCustomize || saving}
                           onClick={() => handleRemoveUploadedImage('desktop')}
                           aria-label="Remove desktop background image"
-                          className="min-h-[38px] px-2.5 rounded-xl border border-[#E8DED0] hover:border-rose-300 text-[#7B7065] hover:text-rose-700"
+                          className="min-h-[38px] px-2.5 rounded-xl border hover:border-rose-300 hover:text-rose-700"
+                          style={{
+                            borderColor: 'var(--app-border)',
+                            color: 'var(--app-muted)',
+                          }}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -563,12 +641,24 @@ export function DesignThemesPanel({
                   </div>
 
                   {/* Mobile Image Box */}
-                  <div className="p-4 rounded-xl border border-[#E8DED0] bg-[#FAF8F3]/60 space-y-3">
-                    <p className="text-xs font-medium text-[#51483F]">
+                  <div
+                    className="p-4 rounded-xl border space-y-3"
+                    style={{
+                      borderColor: 'var(--app-border)',
+                      backgroundColor: 'var(--app-background)',
+                    }}
+                  >
+                    <p className="text-xs font-medium" style={{ color: 'var(--app-text)' }}>
                       Dedicated Mobile Image
                     </p>
                     {draft.mobile_background_image_url ? (
-                      <div className="aspect-[16/9] rounded-lg overflow-hidden border border-[#E8DED0] bg-white">
+                      <div
+                        className="aspect-[16/9] rounded-lg overflow-hidden border"
+                        style={{
+                          borderColor: 'var(--app-border)',
+                          backgroundColor: 'var(--app-surface)',
+                        }}
+                      >
                         <img
                           src={draft.mobile_background_image_url}
                           alt="Mobile background preview"
@@ -576,7 +666,14 @@ export function DesignThemesPanel({
                         />
                       </div>
                     ) : (
-                      <div className="aspect-[16/9] rounded-lg border border-dashed border-[#E8DED0] bg-white flex items-center justify-center text-xs text-[#7B7065] text-center px-3">
+                      <div
+                        className="aspect-[16/9] rounded-lg border border-dashed flex items-center justify-center text-xs text-center px-3"
+                        style={{
+                          borderColor: 'var(--app-border)',
+                          backgroundColor: 'var(--app-surface)',
+                          color: 'var(--app-muted)',
+                        }}
+                      >
                         {draft.use_same_background_on_mobile
                           ? 'Using mobile-optimized desktop variant'
                           : 'No dedicated mobile image uploaded'}
@@ -599,9 +696,9 @@ export function DesignThemesPanel({
                         type="button"
                         disabled={!canCustomize || uploadingDevice !== null}
                         onClick={() => mobileInputRef.current?.click()}
-                        className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center justify-center gap-1.5"
+                        className="app-btn-secondary flex-1 min-h-[38px] px-3 py-1.5 text-xs font-medium flex items-center justify-center gap-1.5"
                       >
-                        <Upload className="w-3.5 h-3.5 text-[#A98B68]" />
+                        <Upload className="w-3.5 h-3.5" style={{ color: 'var(--app-primary)' }} />
                         <span>
                           {uploadingDevice === 'mobile'
                             ? `${uploadPercent}%`
@@ -616,7 +713,11 @@ export function DesignThemesPanel({
                           disabled={!canCustomize || saving}
                           onClick={() => handleRemoveUploadedImage('mobile')}
                           aria-label="Remove mobile background image"
-                          className="min-h-[38px] px-2.5 rounded-xl border border-[#E8DED0] hover:border-rose-300 text-[#7B7065] hover:text-rose-700"
+                          className="min-h-[38px] px-2.5 rounded-xl border hover:border-rose-300 hover:text-rose-700"
+                          style={{
+                            borderColor: 'var(--app-border)',
+                            color: 'var(--app-muted)',
+                          }}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -630,7 +731,7 @@ export function DesignThemesPanel({
             {/* Solid Background Color */}
             {(draft.background_type === 'solid' || draft.background_type === 'pattern') && (
               <div>
-                <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+                <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                   Base Background Color
                 </label>
                 <div className="flex items-center gap-3">
@@ -641,7 +742,8 @@ export function DesignThemesPanel({
                     onChange={(e) =>
                       setDraft((prev) => ({ ...prev, background_color: e.target.value }))
                     }
-                    className="w-12 h-11 rounded-xl border border-[#E8DED0] cursor-pointer"
+                    className="w-12 h-11 rounded-xl border cursor-pointer"
+                    style={{ borderColor: 'var(--app-border)' }}
                   />
                   <input
                     type="text"
@@ -650,7 +752,7 @@ export function DesignThemesPanel({
                     onChange={(e) =>
                       setDraft((prev) => ({ ...prev, background_color: e.target.value }))
                     }
-                    className="w-36 min-h-[42px] px-3 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs font-mono text-[#51483F]"
+                    className="app-input w-36 min-h-[42px] px-3 py-2 text-xs font-mono"
                   />
                 </div>
               </div>
@@ -660,7 +762,7 @@ export function DesignThemesPanel({
             {draft.background_type === 'gradient' && (
               <div className="space-y-4">
                 <div>
-                  <div className="flex justify-between text-xs font-medium text-[#51483F] mb-1">
+                  <div className="flex justify-between text-xs font-medium mb-1" style={{ color: 'var(--app-text)' }}>
                     <span>Gradient Angle</span>
                     <span className="tabular-nums">{draft.gradient_settings.angle}°</span>
                   </div>
@@ -679,13 +781,14 @@ export function DesignThemesPanel({
                         },
                       }))
                     }
-                    className="w-full accent-[#C4A477]"
+                    className="w-full"
+                    style={{ accentColor: 'var(--app-primary)' }}
                   />
                 </div>
 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-[#51483F]">
+                    <span className="text-xs font-medium" style={{ color: 'var(--app-text)' }}>
                       Gradient Color Stops
                     </span>
                     <div className="flex gap-1.5">
@@ -702,7 +805,7 @@ export function DesignThemesPanel({
                               },
                             }))
                           }
-                          className="px-2 py-1 rounded-lg border border-[#E8DED0] text-xs text-[#7B7065] flex items-center gap-1"
+                          className="app-btn-secondary px-2 py-1 text-xs flex items-center gap-1"
                         >
                           <Minus className="w-3 h-3" /> Stop
                         </button>
@@ -720,7 +823,7 @@ export function DesignThemesPanel({
                               },
                             }))
                           }
-                          className="px-2 py-1 rounded-lg border border-[#E8DED0] text-xs text-[#51483F] flex items-center gap-1"
+                          className="app-btn-secondary px-2 py-1 text-xs flex items-center gap-1"
                         >
                           <Plus className="w-3 h-3" /> Add Stop
                         </button>
@@ -742,9 +845,12 @@ export function DesignThemesPanel({
                               gradient_settings: { ...prev.gradient_settings, colors: next },
                             }));
                           }}
-                          className="w-10 h-10 rounded-lg border border-[#E8DED0] cursor-pointer"
+                          className="w-10 h-10 rounded-lg border cursor-pointer"
+                          style={{ borderColor: 'var(--app-border)' }}
                         />
-                        <span className="text-[11px] font-mono text-[#7B7065]">{hex}</span>
+                        <span className="text-[11px] font-mono" style={{ color: 'var(--app-muted)' }}>
+                          {hex}
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -753,9 +859,12 @@ export function DesignThemesPanel({
             )}
 
             {/* Pattern Overlay Option */}
-            <div className="pt-4 border-t border-[#E8DED0] grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div
+              className="pt-4 border-t grid grid-cols-1 sm:grid-cols-2 gap-4"
+              style={{ borderColor: 'var(--app-border)' }}
+            >
               <div>
-                <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+                <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                   Decorative Pattern Texture
                 </label>
                 <select
@@ -770,7 +879,7 @@ export function DesignThemesPanel({
                       },
                     }))
                   }
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                  className="app-input w-full min-h-[42px] px-3 py-2 text-xs"
                 >
                   {PATTERN_OPTIONS.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -780,7 +889,7 @@ export function DesignThemesPanel({
                 </select>
               </div>
               <div>
-                <div className="flex justify-between text-xs font-medium text-[#51483F] mb-1.5">
+                <div className="flex justify-between text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                   <span>Pattern Opacity</span>
                   <span className="tabular-nums">{draft.background_effects.patternOpacity}%</span>
                 </div>
@@ -799,21 +908,22 @@ export function DesignThemesPanel({
                       },
                     }))
                   }
-                  className="w-full accent-[#C4A477] mt-2"
+                  className="w-full mt-2"
+                  style={{ accentColor: 'var(--app-primary)' }}
                 />
               </div>
             </div>
           </div>
 
           {/* Right Column: Positioning, Filters & Color Overlay */}
-          <div className="lg:col-span-5 bg-white border border-[#E8DED0] rounded-2xl p-6 space-y-5">
-            <h2 className="font-serif-display text-2xl text-[#51483F]">
+          <div className="lg:col-span-5 app-card p-6 space-y-5">
+            <h2 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
               Position, Blur &amp; Scrim Overlay
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#51483F] mb-1">
+                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--app-text)' }}>
                   Image Sizing
                 </label>
                 <select
@@ -828,7 +938,7 @@ export function DesignThemesPanel({
                       },
                     }))
                   }
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                  className="app-input w-full min-h-[40px] px-3 text-xs"
                 >
                   <option value="cover">Cover (Fill Canvas)</option>
                   <option value="contain">Contain (Fit Inside)</option>
@@ -837,7 +947,7 @@ export function DesignThemesPanel({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#51483F] mb-1">
+                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--app-text)' }}>
                   Alignment
                 </label>
                 <select
@@ -852,7 +962,7 @@ export function DesignThemesPanel({
                       },
                     }))
                   }
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                  className="app-input w-full min-h-[40px] px-3 text-xs"
                 >
                   <option value="center center">Center</option>
                   <option value="top center">Top Center</option>
@@ -863,7 +973,7 @@ export function DesignThemesPanel({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#51483F] mb-1">
+                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--app-text)' }}>
                   Tile Repeat
                 </label>
                 <select
@@ -878,7 +988,7 @@ export function DesignThemesPanel({
                       },
                     }))
                   }
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                  className="app-input w-full min-h-[40px] px-3 text-xs"
                 >
                   <option value="no-repeat">No Repeat</option>
                   <option value="repeat">Repeat Grid</option>
@@ -889,9 +999,9 @@ export function DesignThemesPanel({
             </div>
 
             {/* Sliders */}
-            <div className="space-y-3 pt-2 border-t border-[#E8DED0]">
+            <div className="space-y-3 pt-2 border-t" style={{ borderColor: 'var(--app-border)' }}>
               <div>
-                <div className="flex justify-between text-xs text-[#51483F] mb-1">
+                <div className="flex justify-between text-xs mb-1" style={{ color: 'var(--app-text)' }}>
                   <span>Blur Intensity</span>
                   <span className="tabular-nums">{draft.background_position.blur} px</span>
                 </div>
@@ -910,12 +1020,13 @@ export function DesignThemesPanel({
                       },
                     }))
                   }
-                  className="w-full accent-[#C4A477]"
+                  className="w-full"
+                  style={{ accentColor: 'var(--app-primary)' }}
                 />
               </div>
 
               <div>
-                <div className="flex justify-between text-xs text-[#51483F] mb-1">
+                <div className="flex justify-between text-xs mb-1" style={{ color: 'var(--app-text)' }}>
                   <span>Brightness</span>
                   <span className="tabular-nums">{draft.background_position.brightness}%</span>
                 </div>
@@ -934,12 +1045,13 @@ export function DesignThemesPanel({
                       },
                     }))
                   }
-                  className="w-full accent-[#C4A477]"
+                  className="w-full"
+                  style={{ accentColor: 'var(--app-primary)' }}
                 />
               </div>
 
               <div>
-                <div className="flex justify-between text-xs text-[#51483F] mb-1">
+                <div className="flex justify-between text-xs mb-1" style={{ color: 'var(--app-text)' }}>
                   <span>Contrast</span>
                   <span className="tabular-nums">{draft.background_position.contrast}%</span>
                 </div>
@@ -958,15 +1070,18 @@ export function DesignThemesPanel({
                       },
                     }))
                   }
-                  className="w-full accent-[#C4A477]"
+                  className="w-full"
+                  style={{ accentColor: 'var(--app-primary)' }}
                 />
               </div>
             </div>
 
             {/* Overlay Scrim */}
-            <div className="pt-3 border-t border-[#E8DED0] space-y-3">
+            <div className="pt-3 border-t space-y-3" style={{ borderColor: 'var(--app-border)' }}>
               <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-[#51483F]">Overlay Tint Color</span>
+                <span className="text-xs font-medium" style={{ color: 'var(--app-text)' }}>
+                  Overlay Tint Color
+                </span>
                 <input
                   type="color"
                   disabled={!canCustomize}
@@ -980,12 +1095,13 @@ export function DesignThemesPanel({
                       },
                     }))
                   }
-                  className="w-10 h-9 rounded-lg border border-[#E8DED0] cursor-pointer"
+                  className="w-10 h-9 rounded-lg border cursor-pointer"
+                  style={{ borderColor: 'var(--app-border)' }}
                 />
               </div>
 
               <div>
-                <div className="flex justify-between text-xs text-[#51483F] mb-1">
+                <div className="flex justify-between text-xs mb-1" style={{ color: 'var(--app-text)' }}>
                   <span>Overlay Opacity</span>
                   <span className="tabular-nums">{draft.background_overlay.opacity}%</span>
                 </div>
@@ -1004,7 +1120,8 @@ export function DesignThemesPanel({
                       },
                     }))
                   }
-                  className="w-full accent-[#C4A477]"
+                  className="w-full"
+                  style={{ accentColor: 'var(--app-primary)' }}
                 />
               </div>
             </div>
@@ -1014,14 +1131,14 @@ export function DesignThemesPanel({
 
       {/* 3. TYPOGRAPHY & COLORS */}
       {subTab === 'typography' && (
-        <div className="bg-white border border-[#E8DED0] rounded-2xl p-6 space-y-6">
-          <h2 className="font-serif-display text-2xl text-[#51483F]">
+        <div className="app-card p-6 space-y-6">
+          <h2 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
             Typography &amp; Palette
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
-              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                 Title Heading Font
               </label>
               <select
@@ -1036,7 +1153,7 @@ export function DesignThemesPanel({
                     },
                   }))
                 }
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                className="app-input w-full min-h-[42px] px-3 text-xs"
               >
                 {Object.entries(FONT_LABELS).map(([k, label]) => (
                   <option key={k} value={k}>
@@ -1047,7 +1164,7 @@ export function DesignThemesPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                 Body Copy Font
               </label>
               <select
@@ -1062,7 +1179,7 @@ export function DesignThemesPanel({
                     },
                   }))
                 }
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                className="app-input w-full min-h-[42px] px-3 text-xs"
               >
                 {Object.entries(FONT_LABELS).map(([k, label]) => (
                   <option key={k} value={k}>
@@ -1073,7 +1190,7 @@ export function DesignThemesPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                 Door Number Font
               </label>
               <select
@@ -1088,7 +1205,7 @@ export function DesignThemesPanel({
                     },
                   }))
                 }
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                className="app-input w-full min-h-[42px] px-3 text-xs"
               >
                 {Object.entries(FONT_LABELS).map(([k, label]) => (
                   <option key={k} value={k}>
@@ -1099,7 +1216,7 @@ export function DesignThemesPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                 Hero Title Scale
               </label>
               <select
@@ -1114,7 +1231,7 @@ export function DesignThemesPanel({
                     },
                   }))
                 }
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                className="app-input w-full min-h-[42px] px-3 text-xs"
               >
                 <option value="sm">Compact</option>
                 <option value="md">Balanced</option>
@@ -1124,16 +1241,28 @@ export function DesignThemesPanel({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-[#E8DED0]">
+          <div
+            className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t"
+            style={{ borderColor: 'var(--app-border)' }}
+          >
             {[
               { key: 'titleColor' as const, label: 'Title & Heading Color' },
               { key: 'subtitleColor' as const, label: 'Subtitle & Caption Color' },
               { key: 'accentColor' as const, label: 'Accent & Button Color' },
             ].map((item) => (
-              <div key={item.key} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0]">
+              <div
+                key={item.key}
+                className="flex items-center justify-between gap-3 p-3 rounded-xl border"
+                style={{
+                  backgroundColor: 'var(--app-background)',
+                  borderColor: 'var(--app-border)',
+                }}
+              >
                 <div>
-                  <p className="text-xs font-medium text-[#51483F]">{item.label}</p>
-                  <p className="text-[11px] font-mono text-[#7B7065]">
+                  <p className="text-xs font-medium" style={{ color: 'var(--app-text)' }}>
+                    {item.label}
+                  </p>
+                  <p className="text-[11px] font-mono" style={{ color: 'var(--app-muted)' }}>
                     {draft.typography_settings[item.key]}
                   </p>
                 </div>
@@ -1150,16 +1279,25 @@ export function DesignThemesPanel({
                       },
                     }))
                   }
-                  className="w-10 h-10 rounded-lg border border-[#E8DED0] cursor-pointer"
+                  className="w-10 h-10 rounded-lg border cursor-pointer"
+                  style={{ borderColor: 'var(--app-border)' }}
                 />
               </div>
             ))}
           </div>
 
-          <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] cursor-pointer max-w-md">
+          <label
+            className="flex items-center justify-between gap-3 p-3.5 rounded-xl border cursor-pointer max-w-md"
+            style={{
+              backgroundColor: 'var(--app-background)',
+              borderColor: 'var(--app-border)',
+            }}
+          >
             <div>
-              <p className="text-xs font-medium text-[#51483F]">Dark Mode Surface Polarity</p>
-              <p className="text-[11px] text-[#7B7065]">
+              <p className="text-xs font-medium" style={{ color: 'var(--app-text)' }}>
+                Dark Mode Surface Polarity
+              </p>
+              <p className="text-[11px]" style={{ color: 'var(--app-muted)' }}>
                 Enable when pairing dark backgrounds (e.g. Midnight Christmas) for optimal frosted header and card contrast.
               </p>
             </div>
@@ -1176,7 +1314,8 @@ export function DesignThemesPanel({
                   },
                 }))
               }
-              className="w-4 h-4 accent-[#C4A477]"
+              className="w-4 h-4"
+              style={{ accentColor: 'var(--app-primary)' }}
             />
           </label>
         </div>
@@ -1184,8 +1323,8 @@ export function DesignThemesPanel({
 
       {/* 4. TILES, FRAMES & BUTTONS */}
       {subTab === 'tiles' && (
-        <div className="bg-white border border-[#E8DED0] rounded-2xl p-6 space-y-6">
-          <h2 className="font-serif-display text-2xl text-[#51483F]">
+        <div className="app-card p-6 space-y-6">
+          <h2 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
             Calendar Doors, Photo Frames &amp; Buttons
           </h2>
 
@@ -1200,11 +1339,19 @@ export function DesignThemesPanel({
             ].map((item) => (
               <div
                 key={item.key}
-                className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0]"
+                className="flex items-center justify-between gap-2 p-3 rounded-xl border"
+                style={{
+                  backgroundColor: 'var(--app-background)',
+                  borderColor: 'var(--app-border)',
+                }}
               >
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#51483F] truncate">{item.label}</p>
-                  <p className="text-[10px] font-mono text-[#7B7065]">{draft.tile_settings[item.key]}</p>
+                  <p className="text-xs font-medium truncate" style={{ color: 'var(--app-text)' }}>
+                    {item.label}
+                  </p>
+                  <p className="text-[10px] font-mono" style={{ color: 'var(--app-muted)' }}>
+                    {draft.tile_settings[item.key]}
+                  </p>
                 </div>
                 <input
                   type="color"
@@ -1216,16 +1363,20 @@ export function DesignThemesPanel({
                       tile_settings: { ...prev.tile_settings, [item.key]: e.target.value },
                     }))
                   }
-                  className="w-9 h-9 rounded-lg border border-[#E8DED0] cursor-pointer shrink-0"
+                  className="w-9 h-9 rounded-lg border cursor-pointer shrink-0"
+                  style={{ borderColor: 'var(--app-border)' }}
                 />
               </div>
             ))}
           </div>
 
           {/* Geometry & Frame Selectors */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2 border-t border-[#E8DED0]">
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2 border-t"
+            style={{ borderColor: 'var(--app-border)' }}
+          >
             <div>
-              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                 Door Corner Radius
               </label>
               <select
@@ -1240,7 +1391,7 @@ export function DesignThemesPanel({
                     },
                   }))
                 }
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                className="app-input w-full min-h-[42px] px-3 text-xs"
               >
                 <option value="none">Square (2px)</option>
                 <option value="sm">Subtle (8px)</option>
@@ -1251,7 +1402,7 @@ export function DesignThemesPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                 Card Border Width
               </label>
               <select
@@ -1266,7 +1417,7 @@ export function DesignThemesPanel({
                     },
                   }))
                 }
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                className="app-input w-full min-h-[42px] px-3 text-xs"
               >
                 <option value={0}>Borderless (0px)</option>
                 <option value={1}>Hairline (1px)</option>
@@ -1275,7 +1426,7 @@ export function DesignThemesPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                 Elevation Shadow
               </label>
               <select
@@ -1290,7 +1441,7 @@ export function DesignThemesPanel({
                     },
                   }))
                 }
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                className="app-input w-full min-h-[42px] px-3 text-xs"
               >
                 <option value="none">Flat (None)</option>
                 <option value="soft">Soft Keepsake</option>
@@ -1300,7 +1451,7 @@ export function DesignThemesPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                 Photo Frame Style (Wall &amp; Modal)
               </label>
               <select
@@ -1315,7 +1466,7 @@ export function DesignThemesPanel({
                     },
                   }))
                 }
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                className="app-input w-full min-h-[42px] px-3 text-xs"
               >
                 {FRAME_STYLES.map((f) => (
                   <option key={f.id} value={f.id}>
@@ -1326,7 +1477,7 @@ export function DesignThemesPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                 Primary Button Style
               </label>
               <select
@@ -1341,7 +1492,7 @@ export function DesignThemesPanel({
                     },
                   }))
                 }
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                className="app-input w-full min-h-[42px] px-3 text-xs"
               >
                 {BUTTON_STYLES.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -1352,7 +1503,7 @@ export function DesignThemesPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                 Header Surface Style
               </label>
               <select
@@ -1367,7 +1518,7 @@ export function DesignThemesPanel({
                     },
                   }))
                 }
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                className="app-input w-full min-h-[42px] px-3 text-xs"
               >
                 <option value="frosted">Frosted Glass</option>
                 <option value="solid">Solid Background</option>
@@ -1380,19 +1531,27 @@ export function DesignThemesPanel({
 
       {/* 5. DECORATIONS & ATMOSPHERE EFFECTS */}
       {subTab === 'effects' && (
-        <div className="bg-white border border-[#E8DED0] rounded-2xl p-6 space-y-6">
+        <div className="app-card p-6 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="font-serif-display text-2xl text-[#51483F]">
+              <h2 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
                 Atmospheric Effects &amp; Door Motifs
               </h2>
-              <p className="text-xs text-[#7B7065] mt-0.5">
+              <p className="text-xs mt-0.5" style={{ color: 'var(--app-muted)' }}>
                 All decorative effects stay non-interactive and automatically honor system reduced-motion preferences.
               </p>
             </div>
 
-            <label className="flex items-center gap-2.5 px-4 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] cursor-pointer">
-              <span className="text-xs font-medium text-[#51483F]">Enable Effects</span>
+            <label
+              className="flex items-center gap-2.5 px-4 py-2 rounded-xl border cursor-pointer"
+              style={{
+                backgroundColor: 'var(--app-background)',
+                borderColor: 'var(--app-border)',
+              }}
+            >
+              <span className="text-xs font-medium" style={{ color: 'var(--app-text)' }}>
+                Enable Effects
+              </span>
               <input
                 type="checkbox"
                 disabled={!canCustomize}
@@ -1406,7 +1565,8 @@ export function DesignThemesPanel({
                     },
                   }))
                 }
-                className="w-4 h-4 accent-[#C4A477]"
+                className="w-4 h-4"
+                style={{ accentColor: 'var(--app-primary)' }}
               />
             </label>
           </div>
@@ -1420,9 +1580,15 @@ export function DesignThemesPanel({
             ].map((eff) => (
               <label
                 key={eff.key}
-                className="flex items-center justify-between gap-2 p-3.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] cursor-pointer"
+                className="flex items-center justify-between gap-2 p-3.5 rounded-xl border cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--app-background)',
+                  borderColor: 'var(--app-border)',
+                }}
               >
-                <span className="text-xs font-medium text-[#51483F]">{eff.label}</span>
+                <span className="text-xs font-medium" style={{ color: 'var(--app-text)' }}>
+                  {eff.label}
+                </span>
                 <input
                   type="checkbox"
                   disabled={!canCustomize || !draft.background_effects.enabled}
@@ -1436,15 +1602,19 @@ export function DesignThemesPanel({
                       },
                     }))
                   }
-                  className="w-4 h-4 accent-[#C4A477]"
+                  className="w-4 h-4"
+                  style={{ accentColor: 'var(--app-primary)' }}
                 />
               </label>
             ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[#E8DED0]">
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t"
+            style={{ borderColor: 'var(--app-border)' }}
+          >
             <div>
-              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                 Animation Density
               </label>
               <select
@@ -1459,7 +1629,7 @@ export function DesignThemesPanel({
                     },
                   }))
                 }
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                className="app-input w-full min-h-[42px] px-3 text-xs"
               >
                 <option value="subtle">Subtle &amp; Calm</option>
                 <option value="medium">Balanced</option>
@@ -1468,7 +1638,7 @@ export function DesignThemesPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
                 Door Motif Style
               </label>
               <select
@@ -1483,7 +1653,7 @@ export function DesignThemesPanel({
                     },
                   }))
                 }
-                className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
+                className="app-input w-full min-h-[42px] px-3 text-xs"
               >
                 {ACCENT_MOTIFS.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -1498,7 +1668,14 @@ export function DesignThemesPanel({
 
       {/* Unsaved Changes Sticky Bar */}
       {isDirty && canCustomize && (
-        <div className="sticky bottom-4 z-30 bg-[#1B1714] text-white rounded-2xl px-5 py-3.5 shadow-xl flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="sticky bottom-4 z-30 rounded-2xl px-5 py-3.5 shadow-xl flex flex-wrap items-center justify-between gap-3 border"
+          style={{
+            backgroundColor: 'var(--app-text)',
+            color: 'var(--app-surface)',
+            borderColor: 'var(--app-primary)',
+          }}
+        >
           <p className="text-xs sm:text-sm">
             You have unsaved visual theme changes in Live Preview.
           </p>
@@ -1507,7 +1684,7 @@ export function DesignThemesPanel({
               type="button"
               disabled={saving}
               onClick={() => setDraft(mergeThemeConfig(savedTheme, calendarId))}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-medium text-white"
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-medium text-white"
             >
               Discard
             </button>
@@ -1515,7 +1692,7 @@ export function DesignThemesPanel({
               type="button"
               disabled={saving}
               onClick={handleSave}
-              className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-xs font-medium flex items-center gap-1.5"
+              className="app-btn-primary min-h-[38px] px-4 py-1.5 text-xs font-medium flex items-center gap-1.5"
             >
               <Check className="w-3.5 h-3.5" />
               <span>{saving ? 'Saving...' : 'Apply & Save Changes'}</span>

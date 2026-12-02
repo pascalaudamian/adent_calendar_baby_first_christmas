@@ -171,26 +171,40 @@ export function LoginPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F3] flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden">
-      {/* Subtle decorative corner flourishes */}
+    <div
+      className="min-h-screen flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden"
+      style={{ backgroundColor: 'var(--app-background)' }}
+    >
+      {/* Subtle branded top glow */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 h-56 bg-gradient-to-b from-[#E8DED0]/35 to-transparent"
+        className="pointer-events-none fixed inset-x-0 top-0 h-56"
+        style={{
+          background: 'linear-gradient(to bottom, var(--app-primary-soft), transparent)',
+        }}
       />
 
       <div className="w-full max-w-md relative z-10">
         <button
           type="button"
           onClick={onBackHome}
-          className="mb-6 inline-flex items-center gap-2 text-sm text-[#7B7065] hover:text-[#51483F] transition-colors min-h-[44px]"
+          className="mb-6 inline-flex items-center gap-2 text-sm transition-colors min-h-[44px]"
+          style={{ color: 'var(--app-muted)' }}
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to 24 Little Moments</span>
         </button>
 
-        <div className="bg-white border border-[#E8DED0] rounded-3xl p-7 sm:p-9 shadow-[0_18px_45px_-22px_rgba(81,72,63,0.18)]">
+        <div className="app-surface p-7 sm:p-9">
           <div className="flex items-center justify-between gap-4 mb-5">
-            <div className="w-11 h-11 rounded-2xl bg-[#FAF8F3] border border-[#E8DED0] flex items-center justify-center text-[#C4A477]">
+            <div
+              className="w-11 h-11 rounded-2xl border flex items-center justify-center"
+              style={{
+                backgroundColor: 'var(--app-primary-soft)',
+                borderColor: 'var(--app-border)',
+                color: 'var(--app-primary)',
+              }}
+            >
               {needsSetup ? (
                 <ShieldCheck className="w-5 h-5" />
               ) : mode === 'forgot' || mode === 'reset' ? (
@@ -199,12 +213,15 @@ export function LoginPage({
                 <Lock className="w-5 h-5" />
               )}
             </div>
-            <span className="font-serif-display text-lg text-[#A98B68]">
+            <span className="font-serif-display text-lg" style={{ color: 'var(--app-primary)' }}>
               24 Little Moments
             </span>
           </div>
 
-          <h1 className="font-serif-display text-3xl sm:text-4xl font-medium text-[#51483F]">
+          <h1
+            className="font-serif-display text-3xl sm:text-4xl font-medium"
+            style={{ color: 'var(--app-text)' }}
+          >
             {needsSetup
               ? 'Create Admin Account'
               : mode === 'forgot'
@@ -213,7 +230,7 @@ export function LoginPage({
               ? 'Choose New Password'
               : 'Welcome Back'}
           </h1>
-          <p className="mt-1.5 text-sm text-[#7B7065] leading-relaxed">
+          <p className="mt-1.5 text-sm leading-relaxed" style={{ color: 'var(--app-muted)' }}>
             {needsSetup
               ? 'Claim this Advent Calendar by setting your private administrator account.'
               : mode === 'forgot'
@@ -225,13 +242,20 @@ export function LoginPage({
 
           {resetSent ? (
             <div className="mt-6 space-y-4">
-              <div className="rounded-2xl bg-[#FAF8F3] border border-[#E8DED0] p-4 text-sm text-[#51483F] leading-relaxed">
+              <div
+                className="rounded-2xl border p-4 text-sm leading-relaxed"
+                style={{
+                  backgroundColor: 'var(--app-background)',
+                  borderColor: 'var(--app-border)',
+                  color: 'var(--app-text)',
+                }}
+              >
                 Check your inbox for a link to reset your password. Once complete, return here to sign in.
               </div>
               <button
                 type="button"
                 onClick={() => switchMode('login')}
-                className="w-full min-h-[46px] px-5 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors"
+                className="app-btn-primary w-full min-h-[46px] px-5 py-2.5 text-sm font-medium"
               >
                 Return to Sign In
               </button>
@@ -240,7 +264,11 @@ export function LoginPage({
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
               {needsSetup && (
                 <div>
-                  <label htmlFor="admin-full-name" className="block text-xs font-medium text-[#51483F] mb-1.5">
+                  <label
+                    htmlFor="admin-full-name"
+                    className="block text-xs font-medium mb-1.5"
+                    style={{ color: 'var(--app-text)' }}
+                  >
                     Full Name
                   </label>
                   <input
@@ -251,14 +279,18 @@ export function LoginPage({
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="e.g. Elena Popescu"
                     autoComplete="name"
-                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                    className="app-input w-full min-h-[44px] px-4 py-2.5 text-base sm:text-sm"
                   />
                 </div>
               )}
 
               {mode !== 'reset' && (
                 <div>
-                  <label htmlFor="login-email" className="block text-xs font-medium text-[#51483F] mb-1.5">
+                  <label
+                    htmlFor="login-email"
+                    className="block text-xs font-medium mb-1.5"
+                    style={{ color: 'var(--app-text)' }}
+                  >
                     Email Address
                   </label>
                   <input
@@ -269,7 +301,7 @@ export function LoginPage({
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@family.com"
                     autoComplete="email"
-                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                    className="app-input w-full min-h-[44px] px-4 py-2.5 text-base sm:text-sm"
                   />
                 </div>
               )}
@@ -277,14 +309,19 @@ export function LoginPage({
               {(mode === 'login' || mode === 'reset') && (
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label htmlFor="login-password" className="block text-xs font-medium text-[#51483F]">
+                    <label
+                      htmlFor="login-password"
+                      className="block text-xs font-medium"
+                      style={{ color: 'var(--app-text)' }}
+                    >
                       {mode === 'reset' ? 'New Password' : 'Password'}
                     </label>
                     {mode === 'login' && !needsSetup && (
                       <button
                         type="button"
                         onClick={() => switchMode('forgot')}
-                        className="text-xs text-[#A98B68] hover:text-[#51483F] font-medium transition-colors"
+                        className="text-xs font-medium transition-colors"
+                        style={{ color: 'var(--app-primary)' }}
                       >
                         Forgot password?
                       </button>
@@ -299,13 +336,14 @@ export function LoginPage({
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={needsSetup || mode === 'reset' ? 'Minimum 8 characters' : 'Enter your password'}
                       autoComplete={needsSetup || mode === 'reset' ? 'new-password' : 'current-password'}
-                      className="w-full min-h-[44px] pl-4 pr-11 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                      className="app-input w-full min-h-[44px] pl-4 pr-11 py-2.5 text-base sm:text-sm"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[38px] min-w-[38px] flex items-center justify-center text-[#7B7065] hover:text-[#51483F]"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[38px] min-w-[38px] flex items-center justify-center"
+                      style={{ color: 'var(--app-muted)' }}
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -317,7 +355,8 @@ export function LoginPage({
                 <div>
                   <label
                     htmlFor="login-confirm-password"
-                    className="block text-xs font-medium text-[#51483F] mb-1.5"
+                    className="block text-xs font-medium mb-1.5"
+                    style={{ color: 'var(--app-text)' }}
                   >
                     Confirm Password
                   </label>
@@ -329,25 +368,37 @@ export function LoginPage({
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter password"
                     autoComplete="new-password"
-                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                    className="app-input w-full min-h-[44px] px-4 py-2.5 text-base sm:text-sm"
                   />
                 </div>
               )}
 
               {mode === 'login' && !needsSetup && (
-                <label className="flex items-center gap-2.5 text-xs text-[#7B7065] cursor-pointer select-none">
+                <label
+                  className="flex items-center gap-2.5 text-xs cursor-pointer select-none"
+                  style={{ color: 'var(--app-muted)' }}
+                >
                   <input
                     type="checkbox"
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
-                    className="w-4 h-4 accent-[#C4A477] rounded"
+                    className="w-4 h-4 rounded"
+                    style={{ accentColor: 'var(--app-primary)' }}
                   />
                   <span>Remember me on this device</span>
                 </label>
               )}
 
               {error && (
-                <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5" role="alert">
+                <p
+                  className="text-xs rounded-xl px-3.5 py-2.5 border"
+                  style={{
+                    backgroundColor: 'var(--app-error-soft)',
+                    borderColor: 'var(--app-error)',
+                    color: 'var(--app-error)',
+                  }}
+                  role="alert"
+                >
                   {error}
                 </p>
               )}
@@ -355,7 +406,7 @@ export function LoginPage({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full min-h-[46px] px-5 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors disabled:opacity-60"
+                className="app-btn-primary w-full min-h-[46px] px-5 py-2.5 text-sm font-medium disabled:opacity-60"
               >
                 {loading
                   ? 'Please wait...'
@@ -371,14 +422,18 @@ export function LoginPage({
           )}
 
           {!needsSetup && (
-            <div className="mt-6 pt-5 border-t border-[#E8DED0] flex flex-wrap items-center justify-between gap-2 text-xs text-[#7B7065]">
+            <div
+              className="mt-6 pt-5 border-t flex flex-wrap items-center justify-between gap-2 text-xs"
+              style={{ borderColor: 'var(--app-border)', color: 'var(--app-muted)' }}
+            >
               {mode === 'login' ? (
                 <>
                   <span>New family member?</span>
                   <button
                     type="button"
                     onClick={onNavigateSignUp}
-                    className="text-[#A98B68] hover:text-[#51483F] font-medium transition-colors"
+                    className="font-medium transition-colors"
+                    style={{ color: 'var(--app-primary)' }}
                   >
                     Create Your Family Account
                   </button>
@@ -389,7 +444,8 @@ export function LoginPage({
                   <button
                     type="button"
                     onClick={() => switchMode('login')}
-                    className="text-[#A98B68] hover:text-[#51483F] font-medium transition-colors"
+                    className="font-medium transition-colors"
+                    style={{ color: 'var(--app-primary)' }}
                   >
                     Back to Sign In
                   </button>

@@ -79,11 +79,14 @@ export function MessagesManager({ calendarId, days, onDayUpdated }: MessagesMana
 
   return (
     <div className="space-y-6">
-      <div className="pb-5 border-b border-[#E8DED0]">
-        <h1 className="font-serif-display text-3xl sm:text-4xl font-medium text-[#51483F]">
+      <div className="pb-5 border-b" style={{ borderColor: 'var(--app-border)' }}>
+        <h1
+          className="font-serif-display text-3xl sm:text-4xl font-medium"
+          style={{ color: 'var(--app-text)' }}
+        >
           Daily Messages
         </h1>
-        <p className="mt-1 text-sm text-[#7B7065]">
+        <p className="mt-1 text-sm" style={{ color: 'var(--app-muted)' }}>
           Write and refine the personal notes family members will read each morning.
         </p>
       </div>
@@ -98,16 +101,16 @@ export function MessagesManager({ calendarId, days, onDayUpdated }: MessagesMana
           const isSaving = savingDay === day.day_number;
 
           return (
-            <div
-              key={day.day_number}
-              className="bg-white border border-[#E8DED0] rounded-2xl p-5 space-y-4"
-            >
+            <div key={day.day_number} className="app-card p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-baseline gap-2.5">
-                  <span className="font-serif-display text-2xl font-medium text-[#51483F] tabular-nums">
+                  <span
+                    className="font-serif-display text-2xl font-medium tabular-nums"
+                    style={{ color: 'var(--app-text)' }}
+                  >
                     Day {String(day.day_number).padStart(2, '0')}
                   </span>
-                  <span className="text-xs text-[#7B7065] tabular-nums">
+                  <span className="text-xs tabular-nums" style={{ color: 'var(--app-muted)' }}>
                     {day.scheduled_date} · <span className="capitalize">{day.status}</span>
                   </span>
                 </div>
@@ -116,9 +119,9 @@ export function MessagesManager({ calendarId, days, onDayUpdated }: MessagesMana
                   type="button"
                   disabled={isSaving}
                   onClick={() => handleSaveRow(day)}
-                  className="min-h-[40px] px-4 py-1.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  className="app-btn-secondary min-h-[40px] px-4 py-1.5 text-xs font-medium flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  <Check className="w-3.5 h-3.5 text-[#A98B68]" />
+                  <Check className="w-3.5 h-3.5" style={{ color: 'var(--app-primary)' }} />
                   <span>{isSaving ? 'Saving...' : 'Save Note'}</span>
                 </button>
               </div>
@@ -129,14 +132,14 @@ export function MessagesManager({ calendarId, days, onDayUpdated }: MessagesMana
                   value={entry.title}
                   onChange={(e) => handleFieldChange(day.day_number, 'title', e.target.value)}
                   placeholder="Optional title (e.g. Morning by the Tree)"
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                  className="app-input min-h-[42px] px-3.5 py-2 text-base sm:text-sm"
                 />
                 <input
                   type="text"
                   value={entry.caption}
                   onChange={(e) => handleFieldChange(day.day_number, 'caption', e.target.value)}
                   placeholder="Optional Polaroid caption"
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                  className="app-input min-h-[42px] px-3.5 py-2 text-base sm:text-sm"
                 />
               </div>
 
@@ -145,7 +148,7 @@ export function MessagesManager({ calendarId, days, onDayUpdated }: MessagesMana
                 value={entry.message}
                 onChange={(e) => handleFieldChange(day.day_number, 'message', e.target.value)}
                 placeholder="Your little smile makes every day brighter. We love you more than words can say."
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                className="app-input w-full px-3.5 py-2.5 text-base sm:text-sm"
               />
             </div>
           );

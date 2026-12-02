@@ -26,12 +26,18 @@ export function AdminGalleryView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#E8DED0]">
+      <div
+        className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b"
+        style={{ borderColor: 'var(--app-border)' }}
+      >
         <div>
-          <h1 className="font-serif-display text-3xl sm:text-4xl font-medium text-[#51483F]">
+          <h1
+            className="font-serif-display text-3xl sm:text-4xl font-medium"
+            style={{ color: 'var(--app-text)' }}
+          >
             Uploaded Photo Vault
           </h1>
-          <p className="mt-1 text-sm text-[#7B7065]">
+          <p className="mt-1 text-sm" style={{ color: 'var(--app-muted)' }}>
             All {photos.length} stored photographs across Draft, Scheduled, and Published doors.
           </p>
         </div>
@@ -39,23 +45,25 @@ export function AdminGalleryView({
         <button
           type="button"
           onClick={onGoToUpload}
-          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors self-start sm:self-auto"
+          className="app-btn-primary min-h-[44px] px-5 py-2.5 text-sm font-medium self-start sm:self-auto"
         >
           Upload More
         </button>
       </div>
 
       {photos.length === 0 ? (
-        <div className="bg-white border border-[#E8DED0] rounded-2xl p-10 text-center max-w-lg mx-auto">
-          <Images className="w-8 h-8 text-[#C4A477] mx-auto mb-3" />
-          <h2 className="font-serif-display text-2xl text-[#51483F]">No photographs uploaded yet</h2>
-          <p className="mt-1.5 text-sm text-[#7B7065]">
+        <div className="app-card p-10 text-center max-w-lg mx-auto">
+          <Images className="w-8 h-8 mx-auto mb-3" style={{ color: 'var(--app-primary)' }} />
+          <h2 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
+            No photographs uploaded yet
+          </h2>
+          <p className="mt-1.5 text-sm" style={{ color: 'var(--app-muted)' }}>
             Upload your baby&apos;s photographs and assign them to any of the 24 days of December.
           </p>
           <button
             type="button"
             onClick={onGoToUpload}
-            className="mt-5 min-h-[44px] px-5 py-2 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors"
+            className="app-btn-primary mt-5 min-h-[44px] px-5 py-2 text-sm font-medium"
           >
             Go to Upload Photos
           </button>
@@ -63,12 +71,12 @@ export function AdminGalleryView({
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {photos.map((day) => (
-            <div
-              key={day.day_number}
-              className="bg-white border border-[#E8DED0] rounded-2xl p-3.5 flex flex-col justify-between"
-            >
+            <div key={day.day_number} className="app-card p-3.5 flex flex-col justify-between">
               <div>
-                <div className="relative aspect-[4/3] rounded-xl overflow-hidden bg-[#FAF8F3] group">
+                <div
+                  className="relative aspect-[4/3] rounded-xl overflow-hidden group"
+                  style={{ backgroundColor: 'var(--app-background)' }}
+                >
                   <ResponsivePicture
                     variants={day.variants}
                     photoUrl={day.photo_url}
@@ -84,7 +92,8 @@ export function AdminGalleryView({
                       type="button"
                       onClick={() => setLightboxDay(day)}
                       aria-label={`Preview Day ${day.day_number} photograph`}
-                      className="absolute top-2.5 right-2.5 min-h-[38px] min-w-[38px] rounded-lg bg-white/90 text-[#51483F] flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shadow-xs"
+                      className="absolute top-2.5 right-2.5 min-h-[38px] min-w-[38px] rounded-lg bg-white/90 flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shadow-xs"
+                      style={{ color: 'var(--app-text)' }}
                     >
                       <Maximize2 className="w-4 h-4" />
                     </button>
@@ -92,32 +101,39 @@ export function AdminGalleryView({
                 </div>
 
                 <div className="mt-3 px-1">
-                  <div className="flex items-center justify-between text-xs text-[#7B7065]">
-                    <span className="font-medium text-[#A98B68]">
+                  <div
+                    className="flex items-center justify-between text-xs"
+                    style={{ color: 'var(--app-muted)' }}
+                  >
+                    <span className="font-medium" style={{ color: 'var(--app-primary)' }}>
                       Day {String(day.day_number).padStart(2, '0')} · {day.scheduled_date}
                     </span>
                     <span className="capitalize">{day.status}</span>
                   </div>
-                  <p className="mt-1 font-serif-display text-xl text-[#51483F] truncate">
+                  <p className="mt-1 font-serif-display text-xl truncate" style={{ color: 'var(--app-text)' }}>
                     {day.photo_title || 'Untitled memory'}
                   </p>
                 </div>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-[#E8DED0] flex items-center gap-2">
+              <div
+                className="mt-4 pt-3 border-t flex items-center gap-2"
+                style={{ borderColor: 'var(--app-border)' }}
+              >
                 <button
                   type="button"
                   onClick={() => onEditDay(day)}
-                  className="flex-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center justify-center gap-1.5"
+                  className="app-btn-secondary flex-1 min-h-[40px] px-3 py-1.5 text-xs font-medium flex items-center justify-center gap-1.5"
                 >
-                  <Edit3 className="w-3.5 h-3.5 text-[#A98B68]" />
+                  <Edit3 className="w-3.5 h-3.5" style={{ color: 'var(--app-primary)' }} />
                   <span>Edit / Replace</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onDeletePhoto(day)}
                   aria-label={`Delete photo from Day ${day.day_number}`}
-                  className="min-h-[40px] min-w-[40px] rounded-xl border border-[#E8DED0] hover:border-rose-300 hover:bg-rose-50 text-[#7B7065] hover:text-rose-700 flex items-center justify-center"
+                  className="min-h-[40px] min-w-[40px] rounded-xl border hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 flex items-center justify-center"
+                  style={{ borderColor: 'var(--app-border)', color: 'var(--app-muted)' }}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>

@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { Monitor, Smartphone, Lock, Check } from 'lucide-react';
 import type { CalendarThemeConfig } from '../../types/calendar';
 import {
@@ -64,26 +65,44 @@ export function LiveThemePreview({
   ];
 
   return (
-    <div className="bg-white border border-[#E8DED0] rounded-2xl overflow-hidden shadow-xs">
+    <div className="app-card overflow-hidden shadow-xs">
       {/* Preview Toolbar */}
-      <div className="px-4 py-3 border-b border-[#E8DED0] bg-[#FAF8F3] flex items-center justify-between gap-3">
+      <div
+        className="px-4 py-3 border-b flex items-center justify-between gap-3"
+        style={{
+          borderColor: 'var(--app-border)',
+          backgroundColor: 'var(--app-background)',
+        }}
+      >
         <div>
-          <p className="text-xs font-medium text-[#51483F]">Live Instant Preview</p>
-          <p className="text-[11px] text-[#7B7065]">
+          <p className="text-xs font-medium" style={{ color: 'var(--app-text)' }}>
+            Live Instant Preview
+          </p>
+          <p className="text-[11px]" style={{ color: 'var(--app-muted)' }}>
             Updates immediately as you customize — click Apply &amp; Save when ready.
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-white border border-[#E8DED0] rounded-xl shrink-0">
+        <div
+          className="flex items-center gap-1 p-1 rounded-xl border shrink-0"
+          style={{
+            backgroundColor: 'var(--app-surface)',
+            borderColor: 'var(--app-border)',
+          }}
+        >
           <button
             type="button"
             onClick={() => onChangeDevice('desktop')}
             aria-label="Preview Desktop view"
-            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
+            className="min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors"
+            style={
               device === 'desktop'
-                ? 'bg-[#C4A477] text-white'
-                : 'text-[#7B7065] hover:text-[#51483F]'
-            }`}
+                ? {
+                    backgroundColor: 'var(--app-primary)',
+                    color: 'var(--app-primary-fg)',
+                  }
+                : { color: 'var(--app-muted)' }
+            }
           >
             <Monitor className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Desktop</span>
@@ -92,11 +111,15 @@ export function LiveThemePreview({
             type="button"
             onClick={() => onChangeDevice('mobile')}
             aria-label="Preview Mobile view"
-            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
+            className="min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors"
+            style={
               device === 'mobile'
-                ? 'bg-[#C4A477] text-white'
-                : 'text-[#7B7065] hover:text-[#51483F]'
-            }`}
+                ? {
+                    backgroundColor: 'var(--app-primary)',
+                    color: 'var(--app-primary-fg)',
+                  }
+                : { color: 'var(--app-muted)' }
+            }
           >
             <Smartphone className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Mobile</span>
@@ -105,17 +128,25 @@ export function LiveThemePreview({
       </div>
 
       {/* Responsive Frame Container */}
-      <div className="p-3 sm:p-4 bg-[#EAE4DA]/50 flex justify-center">
+      <div
+        className="p-3 sm:p-4 flex justify-center"
+        style={{ backgroundColor: 'var(--app-surface-tint)' }}
+      >
         <div
-          className={`relative overflow-hidden border border-[#E8DED0] transition-all duration-300 shadow-lg ${
+          className={`calendar-scope relative overflow-hidden border transition-all duration-300 shadow-lg ${
             device === 'mobile'
               ? 'w-[320px] rounded-[28px]'
               : 'w-full rounded-2xl'
           }`}
-          style={{
-            fontFamily: bodyFont,
-            backgroundColor: theme.background_color,
-          }}
+          style={
+            {
+              fontFamily: bodyFont,
+              backgroundColor: theme.background_color,
+              borderColor: 'var(--app-border)',
+              '--calendar-heading-font': titleFont,
+              '--calendar-body-font': bodyFont,
+            } as CSSProperties
+          }
         >
           <ThemeBackgroundLayer
             theme={theme}

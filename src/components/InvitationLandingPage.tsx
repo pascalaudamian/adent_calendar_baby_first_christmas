@@ -75,9 +75,15 @@ export function InvitationLandingPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F3] flex items-center justify-center px-4 py-12">
-      <div className="max-w-3xl w-full bg-white border border-[#E8DED0] rounded-3xl overflow-hidden shadow-[0_24px_60px_-28px_rgba(81,72,63,0.22)] grid grid-cols-1 md:grid-cols-12">
-        <div className="md:col-span-5 bg-[#F4EFE6] relative min-h-[220px]">
+    <div
+      className="min-h-screen flex items-center justify-center px-4 py-12"
+      style={{ backgroundColor: 'var(--app-background)' }}
+    >
+      <div className="app-surface max-w-3xl w-full overflow-hidden grid grid-cols-1 md:grid-cols-12">
+        <div
+          className="md:col-span-5 relative min-h-[220px]"
+          style={{ backgroundColor: 'var(--app-primary-soft)' }}
+        >
           {!imgError ? (
             <img
               src={ORNAMENT_IMAGE}
@@ -88,43 +94,69 @@ export function InvitationLandingPage({
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center p-8">
-              <Gift className="w-10 h-10 text-[#C4A477]" />
+              <Gift className="w-10 h-10" style={{ color: 'var(--app-primary)' }} />
             </div>
           )}
         </div>
 
         <div className="md:col-span-7 p-7 sm:p-10 flex flex-col justify-center">
-          <p className="text-xs font-medium tracking-wide text-[#A98B68]">
+          <p className="text-xs font-medium tracking-wide" style={{ color: 'var(--app-primary)' }}>
             24 Little Moments · December {preview?.calendar_year || 2026}
           </p>
 
           {loading ? (
             <div className="py-10 space-y-3">
-              <div className="h-8 w-48 rounded-lg bg-[#FAF8F3] animate-pulse" />
-              <div className="h-4 w-64 rounded-lg bg-[#FAF8F3] animate-pulse" />
+              <div
+                className="h-8 w-48 rounded-lg animate-pulse"
+                style={{ backgroundColor: 'var(--app-background)' }}
+              />
+              <div
+                className="h-4 w-64 rounded-lg animate-pulse"
+                style={{ backgroundColor: 'var(--app-background)' }}
+              />
             </div>
           ) : preview?.valid ? (
             <>
-              <h1 className="mt-2 font-serif-display text-3xl sm:text-4xl font-medium text-[#51483F]">
+              <h1
+                className="mt-2 font-serif-display text-3xl sm:text-4xl font-medium"
+                style={{ color: 'var(--app-text)' }}
+              >
                 You&apos;re Invited!
               </h1>
-              <p className="mt-1.5 text-sm text-[#7B7065] leading-relaxed">
+              <p
+                className="mt-1.5 text-sm leading-relaxed"
+                style={{ color: 'var(--app-muted)' }}
+              >
                 A little Christmas magic is waiting for you.
               </p>
 
-              <div className="mt-5 rounded-2xl bg-[#FAF8F3] border border-[#E8DED0] p-4 space-y-1">
-                <p className="font-serif-display text-2xl text-[#51483F]">
+              <div
+                className="mt-5 rounded-2xl border p-4 space-y-1"
+                style={{
+                  backgroundColor: 'var(--app-background)',
+                  borderColor: 'var(--app-border)',
+                }}
+              >
+                <p
+                  className="font-serif-display text-2xl"
+                  style={{ color: 'var(--app-text)' }}
+                >
                   {preview.calendar_title || '24 Little Moments'}
                 </p>
                 {preview.baby_name && (
-                  <p className="font-handwritten text-2xl text-[#A98B68]">
+                  <p
+                    className="font-handwritten text-2xl"
+                    style={{ color: 'var(--app-primary)' }}
+                  >
                     {preview.baby_name}&apos;s First Christmas
                   </p>
                 )}
                 {preview.invited_name && (
-                  <p className="pt-1 text-xs text-[#7B7065]">
+                  <p className="pt-1 text-xs" style={{ color: 'var(--app-muted)' }}>
                     Prepared especially for{' '}
-                    <span className="font-medium text-[#51483F]">{preview.invited_name}</span>
+                    <span className="font-medium" style={{ color: 'var(--app-text)' }}>
+                      {preview.invited_name}
+                    </span>
                   </p>
                 )}
               </div>
@@ -133,7 +165,7 @@ export function InvitationLandingPage({
                 type="button"
                 disabled={accepting}
                 onClick={handleAccept}
-                className="mt-6 w-full min-h-[48px] px-6 py-3 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
+                className="app-btn-primary mt-6 w-full min-h-[48px] px-6 py-3 text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>{accepting ? 'Opening Private Calendar...' : 'Accept Invitation'}</span>
@@ -142,20 +174,26 @@ export function InvitationLandingPage({
             </>
           ) : (
             <>
-              <div className="mt-3 flex items-center gap-2 text-rose-700">
+              <div className="mt-3 flex items-center gap-2" style={{ color: 'var(--app-error)' }}>
                 <AlertCircle className="w-5 h-5 shrink-0" />
-                <h1 className="font-serif-display text-3xl font-medium text-[#51483F]">
+                <h1
+                  className="font-serif-display text-3xl font-medium"
+                  style={{ color: 'var(--app-text)' }}
+                >
                   Invitation Unavailable
                 </h1>
               </div>
-              <p className="mt-2 text-sm text-[#7B7065] leading-relaxed">
+              <p
+                className="mt-2 text-sm leading-relaxed"
+                style={{ color: 'var(--app-muted)' }}
+              >
                 {invalidReasonCopy[preview?.reason || 'invalid']}
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <button
                   type="button"
                   onClick={onNavigateLogin}
-                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors"
+                  className="app-btn-primary min-h-[44px] px-5 py-2.5 text-sm font-medium"
                 >
                   Sign In Instead
                 </button>
@@ -163,12 +201,16 @@ export function InvitationLandingPage({
             </>
           )}
 
-          <div className="mt-6 pt-5 border-t border-[#E8DED0] flex items-center justify-between text-xs text-[#7B7065]">
+          <div
+            className="mt-6 pt-5 border-t flex items-center justify-between text-xs"
+            style={{ borderColor: 'var(--app-border)', color: 'var(--app-muted)' }}
+          >
             <span>Private family invitation</span>
             <button
               type="button"
               onClick={onNavigateLogin}
-              className="text-[#A98B68] hover:text-[#51483F] font-medium transition-colors"
+              className="font-medium transition-colors"
+              style={{ color: 'var(--app-primary)' }}
             >
               Sign In
             </button>

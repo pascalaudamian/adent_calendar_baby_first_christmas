@@ -138,25 +138,35 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#E8DED0]">
+      <div
+        className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b"
+        style={{ borderColor: 'var(--app-border)' }}
+      >
         <div>
-          <h1 className="font-serif-display text-3xl sm:text-4xl font-medium text-[#51483F]">
+          <h1
+            className="font-serif-display text-3xl sm:text-4xl font-medium"
+            style={{ color: 'var(--app-text)' }}
+          >
             Upload Photos
           </h1>
-          <p className="mt-1 text-sm text-[#7B7065]">
+          <p className="mt-1 text-sm" style={{ color: 'var(--app-muted)' }}>
             Upload one or multiple baby photographs, map them to calendar days, and optimize automatically.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
-          <label htmlFor="bulk-target-status" className="text-xs font-medium text-[#7B7065]">
+          <label
+            htmlFor="bulk-target-status"
+            className="text-xs font-medium"
+            style={{ color: 'var(--app-muted)' }}
+          >
             Assign as:
           </label>
           <select
             id="bulk-target-status"
             value={targetStatus}
             onChange={(e) => setTargetStatus(e.target.value as DayStatus)}
-            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white border border-[#E8DED0] text-xs font-medium text-[#51483F]"
+            className="app-input min-h-[40px] px-3 py-1.5 text-xs font-medium"
           >
             <option value="draft">Draft</option>
             <option value="scheduled">Scheduled</option>
@@ -186,11 +196,18 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
             inputRef.current?.click();
           }
         }}
-        className={`cursor-pointer rounded-3xl border-2 border-dashed p-8 sm:p-12 text-center transition-colors ${
+        className="cursor-pointer rounded-3xl border-2 border-dashed p-8 sm:p-12 text-center transition-colors"
+        style={
           dragActive
-            ? 'border-[#C4A477] bg-[#C4A477]/10'
-            : 'border-[#E8DED0] bg-white hover:border-[#C4A477]'
-        }`}
+            ? {
+                borderColor: 'var(--app-primary)',
+                backgroundColor: 'var(--app-primary-soft)',
+              }
+            : {
+                borderColor: 'var(--app-border)',
+                backgroundColor: 'var(--app-surface)',
+              }
+        }
       >
         <input
           ref={inputRef}
@@ -203,22 +220,32 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
           }}
           className="hidden"
         />
-        <div className="w-12 h-12 rounded-2xl bg-[#FAF8F3] border border-[#E8DED0] flex items-center justify-center mx-auto text-[#C4A477]">
+        <div
+          className="w-12 h-12 rounded-2xl border flex items-center justify-center mx-auto"
+          style={{
+            backgroundColor: 'var(--app-background)',
+            borderColor: 'var(--app-border)',
+            color: 'var(--app-primary)',
+          }}
+        >
           <Upload className="w-5 h-5" />
         </div>
-        <h2 className="mt-4 font-serif-display text-2xl text-[#51483F]">
+        <h2 className="mt-4 font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
           Drop photographs here or browse device
         </h2>
-        <p className="mt-1.5 text-sm text-[#7B7065]">
+        <p className="mt-1.5 text-sm" style={{ color: 'var(--app-muted)' }}>
           Select multiple JPG, JPEG, PNG, or WEBP photos from desktop or phone camera roll.
         </p>
       </div>
 
       {/* Bulk Mapping Queue */}
       {queue.length > 0 && (
-        <div className="bg-white border border-[#E8DED0] rounded-2xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E8DED0] flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm font-medium text-[#51483F] tabular-nums">
+        <div className="app-card overflow-hidden">
+          <div
+            className="px-5 py-4 border-b flex flex-wrap items-center justify-between gap-3"
+            style={{ borderColor: 'var(--app-border)' }}
+          >
+            <p className="text-sm font-medium tabular-nums" style={{ color: 'var(--app-text)' }}>
               {queue.length} photo(s) mapped for upload
             </p>
             <div className="flex items-center gap-2.5">
@@ -229,7 +256,7 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
                   queue.forEach((q) => URL.revokeObjectURL(q.previewUrl));
                   setQueue([]);
                 }}
-                className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-[#E8DED0] text-xs font-medium text-[#7B7065] hover:text-[#51483F] disabled:opacity-50"
+                className="app-btn-secondary min-h-[40px] px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
               >
                 Clear Queue
               </button>
@@ -240,17 +267,27 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
                   queue.every((q) => q.state === 'done')
                 }
                 onClick={handleUploadAll}
-                className="min-h-[40px] px-5 py-1.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-xs font-medium transition-colors disabled:opacity-50"
+                className="app-btn-primary min-h-[40px] px-5 py-1.5 text-xs font-medium disabled:opacity-50"
               >
                 {isUploadingAll ? 'Uploading...' : 'Confirm & Upload All'}
               </button>
             </div>
           </div>
 
-          <div className="divide-y divide-[#E8DED0]">
+          <div className="divide-y" style={{ borderColor: 'var(--app-border)' }}>
             {queue.map((item, idx) => (
-              <div key={item.id} className="p-4 sm:p-5 flex flex-col md:flex-row gap-4">
-                <div className="w-full md:w-32 aspect-[4/3] rounded-xl overflow-hidden bg-[#FAF8F3] border border-[#E8DED0] shrink-0">
+              <div
+                key={item.id}
+                className="p-4 sm:p-5 flex flex-col md:flex-row gap-4"
+                style={{ borderColor: 'var(--app-border)' }}
+              >
+                <div
+                  className="w-full md:w-32 aspect-[4/3] rounded-xl overflow-hidden border shrink-0"
+                  style={{
+                    backgroundColor: 'var(--app-background)',
+                    borderColor: 'var(--app-border)',
+                  }}
+                >
                   <img
                     src={item.previewUrl}
                     alt={`Queued photo ${idx + 1}`}
@@ -260,14 +297,17 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
 
                 <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
                   <div>
-                    <label className="block text-[11px] font-medium text-[#7B7065] mb-1">
+                    <label
+                      className="block text-[11px] font-medium mb-1"
+                      style={{ color: 'var(--app-muted)' }}
+                    >
                       Photo {idx + 1} → Calendar Day
                     </label>
                     <select
                       value={item.dayNumber}
                       disabled={item.state === 'uploading' || item.state === 'done'}
                       onChange={(e) => updateItem(item.id, { dayNumber: Number(e.target.value) })}
-                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-xs font-medium text-[#51483F]"
+                      className="app-input w-full min-h-[44px] px-3 text-base sm:text-xs font-medium"
                     >
                       {days.map((d) => (
                         <option key={d.day_number} value={d.day_number}>
@@ -278,7 +318,10 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-medium text-[#7B7065] mb-1">
+                    <label
+                      className="block text-[11px] font-medium mb-1"
+                      style={{ color: 'var(--app-muted)' }}
+                    >
                       Title (Optional)
                     </label>
                     <input
@@ -287,12 +330,15 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
                       disabled={item.state === 'uploading' || item.state === 'done'}
                       onChange={(e) => updateItem(item.id, { photoTitle: e.target.value })}
                       placeholder="Cozy morning"
-                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-xs text-[#51483F]"
+                      className="app-input w-full min-h-[44px] px-3 text-base sm:text-xs"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-medium text-[#7B7065] mb-1">
+                    <label
+                      className="block text-[11px] font-medium mb-1"
+                      style={{ color: 'var(--app-muted)' }}
+                    >
                       Message (Optional)
                     </label>
                     <input
@@ -301,35 +347,47 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
                       disabled={item.state === 'uploading' || item.state === 'done'}
                       onChange={(e) => updateItem(item.id, { message: e.target.value })}
                       placeholder="We love you..."
-                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-xs text-[#51483F]"
+                      className="app-input w-full min-h-[44px] px-3 text-base sm:text-xs"
                     />
                   </div>
 
                   <div className="flex items-center justify-between gap-2 sm:pt-5">
                     {item.state === 'done' ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                      <span
+                        className="inline-flex items-center gap-1.5 text-xs font-medium"
+                        style={{ color: 'var(--app-success)' }}
+                      >
                         <CheckCircle2 className="w-4 h-4" />
                         Uploaded
                       </span>
                     ) : item.state === 'error' ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs text-rose-700">
+                      <span
+                        className="inline-flex items-center gap-1.5 text-xs"
+                        style={{ color: 'var(--app-error)' }}
+                      >
                         <AlertCircle className="w-4 h-4 shrink-0" />
                         <span className="truncate max-w-[160px]">{item.errorMessage}</span>
                       </span>
                     ) : item.state === 'uploading' ? (
                       <div className="flex-1">
-                        <div className="h-1.5 rounded-full bg-[#FAF8F3] overflow-hidden">
+                        <div
+                          className="h-1.5 rounded-full overflow-hidden"
+                          style={{ backgroundColor: 'var(--app-background)' }}
+                        >
                           <div
-                            className="h-full bg-[#C4A477] transition-all"
-                            style={{ width: `${item.progress}%` }}
+                            className="h-full transition-all"
+                            style={{
+                              width: `${item.progress}%`,
+                              backgroundColor: 'var(--app-primary)',
+                            }}
                           />
                         </div>
-                        <p className="text-[11px] text-[#7B7065] mt-1 tabular-nums">
+                        <p className="text-[11px] mt-1 tabular-nums" style={{ color: 'var(--app-muted)' }}>
                           {item.progress}%
                         </p>
                       </div>
                     ) : (
-                      <span className="text-xs text-[#7B7065]">
+                      <span className="text-xs" style={{ color: 'var(--app-muted)' }}>
                         {(item.file.size / 1024 / 1024).toFixed(1)} MB
                       </span>
                     )}
@@ -339,7 +397,8 @@ export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderPro
                         type="button"
                         onClick={() => removeItem(item.id)}
                         aria-label="Remove from upload queue"
-                        className="min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center text-[#7B7065] hover:text-rose-700"
+                        className="min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center hover:text-rose-700"
+                        style={{ color: 'var(--app-muted)' }}
                       >
                         <X className="w-4 h-4" />
                       </button>

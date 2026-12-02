@@ -106,49 +106,82 @@ export function SignUpPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F3] flex flex-col justify-center items-center px-4 py-10">
-      <div className="w-full max-w-md">
+    <div
+      className="min-h-screen flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden"
+      style={{ backgroundColor: 'var(--app-background)' }}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 h-56"
+        style={{
+          background: 'linear-gradient(to bottom, var(--app-primary-soft), transparent)',
+        }}
+      />
+
+      <div className="w-full max-w-md relative z-10">
         <button
           type="button"
           onClick={onBackHome}
-          className="mb-6 inline-flex items-center gap-2 text-sm text-[#7B7065] hover:text-[#51483F] transition-colors min-h-[44px]"
+          className="mb-6 inline-flex items-center gap-2 text-sm transition-colors min-h-[44px]"
+          style={{ color: 'var(--app-muted)' }}
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to 24 Little Moments</span>
         </button>
 
-        <div className="bg-white border border-[#E8DED0] rounded-3xl p-7 sm:p-9 shadow-[0_18px_45px_-22px_rgba(81,72,63,0.18)]">
+        <div className="app-surface p-7 sm:p-9">
           <div className="flex items-center justify-between gap-4 mb-5">
-            <div className="w-11 h-11 rounded-2xl bg-[#FAF8F3] border border-[#E8DED0] flex items-center justify-center text-[#C4A477]">
+            <div
+              className="w-11 h-11 rounded-2xl border flex items-center justify-center"
+              style={{
+                backgroundColor: 'var(--app-primary-soft)',
+                borderColor: 'var(--app-border)',
+                color: 'var(--app-primary)',
+              }}
+            >
               <Sparkles className="w-5 h-5" />
             </div>
-            <span className="font-serif-display text-lg text-[#A98B68]">
+            <span className="font-serif-display text-lg" style={{ color: 'var(--app-primary)' }}>
               24 Little Moments
             </span>
           </div>
 
-          <h1 className="font-serif-display text-3xl sm:text-4xl font-medium text-[#51483F]">
+          <h1
+            className="font-serif-display text-3xl sm:text-4xl font-medium"
+            style={{ color: 'var(--app-text)' }}
+          >
             Create Your Family Account
           </h1>
-          <p className="mt-1.5 text-sm text-[#7B7065] leading-relaxed">
+          <p className="mt-1.5 text-sm leading-relaxed" style={{ color: 'var(--app-muted)' }}>
             Start preserving your little moments.
           </p>
 
           {verificationPendingEmail ? (
             <div className="mt-6 space-y-5">
-              <div className="rounded-2xl bg-[#FAF8F3] border border-[#E8DED0] p-5 space-y-2">
-                <div className="flex items-center gap-2 text-emerald-700 font-medium text-sm">
+              <div
+                className="rounded-2xl border p-5 space-y-2"
+                style={{
+                  backgroundColor: 'var(--app-background)',
+                  borderColor: 'var(--app-border)',
+                }}
+              >
+                <div
+                  className="flex items-center gap-2 font-medium text-sm"
+                  style={{ color: 'var(--app-success)' }}
+                >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Confirm Your Email Address</span>
                 </div>
-                <p className="text-sm text-[#7B7065] leading-relaxed">
-                  We sent a verification link to <strong className="text-[#51483F]">{verificationPendingEmail}</strong>. Please verify your email, then sign in to access your private family calendar.
+                <p className="text-sm leading-relaxed" style={{ color: 'var(--app-muted)' }}>
+                  We sent a verification link to{' '}
+                  <strong style={{ color: 'var(--app-text)' }}>{verificationPendingEmail}</strong>.
+                  Please verify your email, then sign in to access your private family calendar.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onNavigateLogin}
-                className="w-full min-h-[46px] px-5 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors"
+                className="app-btn-primary w-full min-h-[46px] px-5 py-2.5 text-sm font-medium"
               >
                 Continue to Sign In
               </button>
@@ -156,7 +189,11 @@ export function SignUpPage({
           ) : (
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
               <div>
-                <label htmlFor="signup-name" className="block text-xs font-medium text-[#51483F] mb-1.5">
+                <label
+                  htmlFor="signup-name"
+                  className="block text-xs font-medium mb-1.5"
+                  style={{ color: 'var(--app-text)' }}
+                >
                   Full Name
                 </label>
                 <input
@@ -167,12 +204,16 @@ export function SignUpPage({
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="e.g. Maria Ionescu"
                   autoComplete="name"
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                  className="app-input w-full min-h-[44px] px-4 py-2.5 text-base sm:text-sm"
                 />
               </div>
 
               <div>
-                <label htmlFor="signup-email" className="block text-xs font-medium text-[#51483F] mb-1.5">
+                <label
+                  htmlFor="signup-email"
+                  className="block text-xs font-medium mb-1.5"
+                  style={{ color: 'var(--app-text)' }}
+                >
                   Email Address
                 </label>
                 <input
@@ -183,12 +224,16 @@ export function SignUpPage({
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="maria@family.com"
                   autoComplete="email"
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                  className="app-input w-full min-h-[44px] px-4 py-2.5 text-base sm:text-sm"
                 />
               </div>
 
               <div>
-                <label htmlFor="signup-password" className="block text-xs font-medium text-[#51483F] mb-1.5">
+                <label
+                  htmlFor="signup-password"
+                  className="block text-xs font-medium mb-1.5"
+                  style={{ color: 'var(--app-text)' }}
+                >
                   Password
                 </label>
                 <div className="relative">
@@ -200,13 +245,14 @@ export function SignUpPage({
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="At least 8 characters"
                     autoComplete="new-password"
-                    className="w-full min-h-[44px] pl-4 pr-11 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                    className="app-input w-full min-h-[44px] pl-4 pr-11 py-2.5 text-base sm:text-sm"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[38px] min-w-[38px] flex items-center justify-center text-[#7B7065] hover:text-[#51483F]"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[38px] min-w-[38px] flex items-center justify-center"
+                    style={{ color: 'var(--app-muted)' }}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -218,20 +264,37 @@ export function SignUpPage({
                     {[1, 2, 3, 4].map((step) => (
                       <div
                         key={step}
-                        className={`h-1 rounded-full transition-colors ${
-                          strength.score >= step ? strength.barClass : 'bg-[#E8DED0]'
-                        }`}
+                        className="h-1 rounded-full transition-colors"
+                        style={{
+                          backgroundColor:
+                            strength.score >= step
+                              ? strength.score === 1
+                                ? 'var(--app-error)'
+                                : strength.score === 2
+                                ? 'var(--app-warning)'
+                                : strength.score === 3
+                                ? 'var(--app-primary)'
+                                : 'var(--app-success)'
+                              : 'var(--app-border)',
+                        }}
                       />
                     ))}
                   </div>
-                  <p className="text-[11px] text-[#7B7065]">
-                    Password strength: <span className="font-medium text-[#51483F]">{strength.label}</span>
+                  <p className="text-[11px]" style={{ color: 'var(--app-muted)' }}>
+                    Password strength:{' '}
+                    <span className="font-medium" style={{ color: 'var(--app-text)' }}>
+                      {strength.label}
+                    </span>
                   </p>
                 </div>
               </div>
 
               <div>
-                <label htmlFor="signup-confirm" className="block text-xs font-medium text-[#51483F] mb-1.5">
+                <label
+                  htmlFor="signup-confirm"
+                  className="block text-xs font-medium mb-1.5"
+                  style={{ color: 'var(--app-text)' }}
+                >
                   Confirm Password
                 </label>
                 <input
@@ -242,16 +305,20 @@ export function SignUpPage({
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter password"
                   autoComplete="new-password"
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] focus:outline-none focus:border-[#C4A477]"
+                  className="app-input w-full min-h-[44px] px-4 py-2.5 text-base sm:text-sm"
                 />
               </div>
 
-              <label className="flex items-start gap-2.5 text-xs text-[#7B7065] cursor-pointer leading-relaxed pt-1">
+              <label
+                className="flex items-start gap-2.5 text-xs cursor-pointer leading-relaxed pt-1"
+                style={{ color: 'var(--app-muted)' }}
+              >
                 <input
                   type="checkbox"
                   checked={acceptedTerms}
                   onChange={(e) => setAcceptedTerms(e.target.checked)}
-                  className="w-4 h-4 mt-0.5 accent-[#C4A477] rounded shrink-0"
+                  className="w-4 h-4 mt-0.5 rounded shrink-0"
+                  style={{ accentColor: 'var(--app-primary)' }}
                 />
                 <span>
                   I agree to the private family terms and privacy guidelines. Family photographs remain strictly private and never indexed.
@@ -259,7 +326,15 @@ export function SignUpPage({
               </label>
 
               {error && (
-                <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5" role="alert">
+                <p
+                  className="text-xs rounded-xl px-3.5 py-2.5 border"
+                  style={{
+                    backgroundColor: 'var(--app-error-soft)',
+                    borderColor: 'var(--app-error)',
+                    color: 'var(--app-error)',
+                  }}
+                  role="alert"
+                >
                   {error}
                 </p>
               )}
@@ -267,19 +342,23 @@ export function SignUpPage({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full min-h-[46px] px-5 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors disabled:opacity-60"
+                className="app-btn-primary w-full min-h-[46px] px-5 py-2.5 text-sm font-medium disabled:opacity-60"
               >
                 {loading ? 'Creating Account...' : 'Create Family Account'}
               </button>
             </form>
           )}
 
-          <div className="mt-6 pt-5 border-t border-[#E8DED0] flex items-center justify-between text-xs text-[#7B7065]">
+          <div
+            className="mt-6 pt-5 border-t flex items-center justify-between text-xs"
+            style={{ borderColor: 'var(--app-border)', color: 'var(--app-muted)' }}
+          >
             <span>Already have an account?</span>
             <button
               type="button"
               onClick={onNavigateLogin}
-              className="text-[#A98B68] hover:text-[#51483F] font-medium transition-colors"
+              className="font-medium transition-colors"
+              style={{ color: 'var(--app-primary)' }}
             >
               Sign In
             </button>
