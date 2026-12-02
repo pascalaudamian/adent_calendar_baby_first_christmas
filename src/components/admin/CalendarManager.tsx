@@ -17,10 +17,10 @@ const STATUS_FILTERS: Array<{ id: 'all' | DayStatus; label: string }> = [
 ];
 
 function statusLabelColor(status: DayStatus): string {
-  if (status === 'published') return 'var(--app-success)';
-  if (status === 'scheduled') return 'var(--app-primary)';
-  if (status === 'draft') return 'var(--app-warning)';
-  return 'var(--app-muted)';
+  if (status === 'published') return 'text-emerald-700';
+  if (status === 'scheduled') return 'text-[#A98B68]';
+  if (status === 'draft') return 'text-amber-700';
+  return 'text-[#7B7065]';
 }
 
 export function CalendarManager({ days, onEditDay, onDeleteDay }: CalendarManagerProps) {
@@ -40,43 +40,28 @@ export function CalendarManager({ days, onEditDay, onDeleteDay }: CalendarManage
 
   return (
     <div className="space-y-6">
-      <div
-        className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b"
-        style={{ borderColor: 'var(--app-border)' }}
-      >
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-[#E8DED0]">
         <div>
-          <h1
-            className="font-serif-display text-3xl sm:text-4xl font-medium"
-            style={{ color: 'var(--app-text)' }}
-          >
+          <h1 className="font-serif-display text-3xl sm:text-4xl font-medium text-[#51483F]">
             Manage Calendar
           </h1>
-          <p className="mt-1 text-sm" style={{ color: 'var(--app-muted)' }}>
+          <p className="mt-1 text-sm text-[#7B7065]">
             Select any December door to upload a photo, write a note, or schedule publication.
           </p>
         </div>
 
         {/* Segmented status filter */}
-        <div
-          className="flex flex-wrap items-center gap-1 p-1 rounded-xl border self-start"
-          style={{
-            backgroundColor: 'var(--app-surface-tint)',
-            borderColor: 'var(--app-border)',
-          }}
-        >
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#E8DED0]/45 rounded-xl self-start">
           {STATUS_FILTERS.map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setFilter(tab.id)}
               className={`px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                filter === tab.id ? 'shadow-xs' : ''
-              }`}
-              style={
                 filter === tab.id
-                  ? { backgroundColor: 'var(--app-surface)', color: 'var(--app-text)' }
-                  : { color: 'var(--app-muted)' }
-              }
+                  ? 'bg-white text-[#51483F] shadow-xs'
+                  : 'text-[#7B7065] hover:text-[#51483F]'
+              }`}
             >
               {tab.label}
             </button>
@@ -85,11 +70,9 @@ export function CalendarManager({ days, onEditDay, onDeleteDay }: CalendarManage
       </div>
 
       {filtered.length === 0 ? (
-        <div className="app-card p-10 text-center">
-          <p className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
-            No days match this filter
-          </p>
-          <p className="mt-1 text-sm" style={{ color: 'var(--app-muted)' }}>
+        <div className="bg-white border border-[#E8DED0] rounded-2xl p-10 text-center">
+          <p className="font-serif-display text-2xl text-[#51483F]">No days match this filter</p>
+          <p className="mt-1 text-sm text-[#7B7065]">
             Switch back to All 24 to view every door in your calendar.
           </p>
         </div>
@@ -100,35 +83,23 @@ export function CalendarManager({ days, onEditDay, onDeleteDay }: CalendarManage
             return (
               <div
                 key={day.day_number}
-                className="app-card p-3 sm:p-4 flex flex-col justify-between gap-3 sm:gap-4 transition-colors"
+                className="bg-white border border-[#E8DED0] rounded-2xl p-3 sm:p-4 flex flex-col justify-between gap-3 sm:gap-4 hover:border-[#C4A477] transition-colors"
               >
                 <div>
                   <div className="flex items-baseline justify-between gap-1.5">
-                    <span
-                      className="font-serif-display text-xl sm:text-2xl font-medium tabular-nums"
-                      style={{ color: 'var(--app-text)' }}
-                    >
+                    <span className="font-serif-display text-xl sm:text-2xl font-medium text-[#51483F] tabular-nums">
                       Day {String(day.day_number).padStart(2, '0')}
                     </span>
-                    <span
-                      className="text-[11px] sm:text-xs font-medium capitalize"
-                      style={{ color: statusLabelColor(day.status) }}
-                    >
+                    <span className={`text-[11px] sm:text-xs font-medium capitalize ${statusLabelColor(day.status)}`}>
                       {day.status}
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-xs tabular-nums mt-0.5" style={{ color: 'var(--app-muted)' }}>
+                  <p className="text-[11px] sm:text-xs text-[#7B7065] tabular-nums mt-0.5">
                     {day.scheduled_date}
                   </p>
 
                   {/* Thumbnail */}
-                  <div
-                    className="mt-2.5 sm:mt-3 aspect-[4/3] rounded-xl overflow-hidden border flex items-center justify-center"
-                    style={{
-                      backgroundColor: 'var(--app-background)',
-                      borderColor: 'var(--app-border)',
-                    }}
-                  >
+                  <div className="mt-2.5 sm:mt-3 aspect-[4/3] rounded-xl overflow-hidden bg-[#FAF8F3] border border-[#E8DED0] flex items-center justify-center">
                     {day.thumbnail_url || day.photo_url ? (
                       <img
                         src={day.thumbnail_url || day.photo_url || ''}
@@ -137,7 +108,7 @@ export function CalendarManager({ days, onEditDay, onDeleteDay }: CalendarManage
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <div className="flex flex-col items-center p-2 text-center opacity-60" style={{ color: 'var(--app-muted)' }}>
+                      <div className="flex flex-col items-center text-[#7B7065]/60 p-2 text-center">
                         <ImageIcon className="w-5 h-5 mb-1" />
                         <span className="text-[11px]">No photo</span>
                       </div>
@@ -145,22 +116,19 @@ export function CalendarManager({ days, onEditDay, onDeleteDay }: CalendarManage
                   </div>
 
                   {/* Message preview */}
-                  <p className="mt-2.5 sm:mt-3 text-xs line-clamp-2 min-h-[2rem]" style={{ color: 'var(--app-muted)' }}>
+                  <p className="mt-2.5 sm:mt-3 text-xs text-[#7B7065] line-clamp-2 min-h-[2rem]">
                     {day.message.trim() || day.photo_title.trim() || 'No message added yet.'}
                   </p>
                 </div>
 
                 {/* Actions */}
-                <div
-                  className="flex items-center gap-1.5 sm:gap-2 pt-2 border-t"
-                  style={{ borderColor: 'var(--app-border)' }}
-                >
+                <div className="flex items-center gap-1.5 sm:gap-2 pt-2 border-t border-[#E8DED0]">
                   <button
                     type="button"
                     onClick={() => onEditDay(day)}
-                    className="app-btn-secondary flex-1 min-h-[42px] px-2.5 sm:px-3 py-2 text-xs font-medium flex items-center justify-center gap-1.5"
+                    className="flex-1 min-h-[42px] px-2.5 sm:px-3 py-2 rounded-xl bg-[#FAF8F3] hover:bg-[#E8DED0]/50 border border-[#E8DED0] text-xs font-medium text-[#51483F] flex items-center justify-center gap-1.5 transition-colors"
                   >
-                    <Edit3 className="w-3.5 h-3.5" style={{ color: 'var(--app-primary)' }} />
+                    <Edit3 className="w-3.5 h-3.5 text-[#A98B68]" />
                     <span>Edit</span>
                   </button>
 
@@ -170,11 +138,7 @@ export function CalendarManager({ days, onEditDay, onDeleteDay }: CalendarManage
                       disabled={deletingDay === day.day_number}
                       onClick={() => handleDelete(day)}
                       aria-label={`Delete content for Day ${day.day_number}`}
-                      className="min-h-[42px] min-w-[42px] px-2 py-2 rounded-xl border hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 flex items-center justify-center transition-colors disabled:opacity-50"
-                      style={{
-                        borderColor: 'var(--app-border)',
-                        color: 'var(--app-muted)',
-                      }}
+                      className="min-h-[42px] min-w-[42px] px-2 py-2 rounded-xl border border-[#E8DED0] hover:border-rose-300 hover:bg-rose-50 text-[#7B7065] hover:text-rose-700 flex items-center justify-center transition-colors disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

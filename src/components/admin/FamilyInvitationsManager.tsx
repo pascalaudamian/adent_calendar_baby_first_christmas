@@ -24,11 +24,11 @@ interface FamilyInvitationsManagerProps {
   onChanged?: () => void;
 }
 
-function statusColorVar(status: InvitationStatus): string {
-  if (status === 'accepted') return 'var(--app-success)';
-  if (status === 'pending') return 'var(--app-primary)';
-  if (status === 'expired') return 'var(--app-warning)';
-  return 'var(--app-error)';
+function statusTextClass(status: InvitationStatus): string {
+  if (status === 'accepted') return 'text-emerald-700';
+  if (status === 'pending') return 'text-[#A98B68]';
+  if (status === 'expired') return 'text-amber-700';
+  return 'text-rose-700';
 }
 
 export function FamilyInvitationsManager({
@@ -147,26 +147,24 @@ export function FamilyInvitationsManager({
 
   return (
     <div className="space-y-6 max-w-5xl">
-      <div className="pb-5 border-b" style={{ borderColor: 'var(--app-border)' }}>
-        <p className="text-xs font-medium" style={{ color: 'var(--app-primary)' }}>
-          Private Access Control
-        </p>
-        <h1
-          className="mt-1 font-serif-display text-3xl sm:text-4xl font-medium"
-          style={{ color: 'var(--app-text)' }}
-        >
+      <div className="pb-5 border-b border-[#E8DED0]">
+        <p className="text-xs font-medium text-[#A98B68]">Private Access Control</p>
+        <h1 className="mt-1 font-serif-display text-3xl sm:text-4xl font-medium text-[#51483F]">
           Invite Your Family
         </h1>
-        <p className="mt-1 text-sm" style={{ color: 'var(--app-muted)' }}>
+        <p className="mt-1 text-sm text-[#7B7065]">
           Generate cryptographically secure invitation links, set expiration windows, and revoke access anytime.
         </p>
       </div>
 
       {/* Create Invitation Form */}
-      <form onSubmit={handleGenerate} className="app-card p-5 sm:p-6 space-y-4">
+      <form
+        onSubmit={handleGenerate}
+        className="bg-white border border-[#E8DED0] rounded-2xl p-5 sm:p-6 space-y-4"
+      >
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           <div>
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+            <label className="block text-xs font-medium text-[#51483F] mb-1.5">
               Recipient Name (Optional)
             </label>
             <input
@@ -174,12 +172,12 @@ export function FamilyInvitationsManager({
               value={invitedName}
               onChange={(e) => setInvitedName(e.target.value)}
               placeholder="e.g. Aunt Clara"
-              className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+            <label className="block text-xs font-medium text-[#51483F] mb-1.5">
               Recipient Email (Optional)
             </label>
             <input
@@ -187,18 +185,18 @@ export function FamilyInvitationsManager({
               value={invitedEmail}
               onChange={(e) => setInvitedEmail(e.target.value)}
               placeholder="clara@family.com"
-              className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+            <label className="block text-xs font-medium text-[#51483F] mb-1.5">
               Expiration
             </label>
             <select
               value={expiresInDays}
               onChange={(e) => setExpiresInDays(Number(e.target.value))}
-              className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
             >
               <option value={7}>7 days</option>
               <option value={30}>30 days</option>
@@ -208,13 +206,13 @@ export function FamilyInvitationsManager({
           </div>
 
           <div>
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+            <label className="block text-xs font-medium text-[#51483F] mb-1.5">
               Max Uses
             </label>
             <select
               value={maxUses}
               onChange={(e) => setMaxUses(Number(e.target.value))}
-              className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
             >
               <option value={1}>1 device / use</option>
               <option value={5}>Up to 5 uses</option>
@@ -228,7 +226,7 @@ export function FamilyInvitationsManager({
           <button
             type="submit"
             disabled={creating}
-            className="app-btn-primary min-h-[44px] px-5 py-2.5 text-sm font-medium flex items-center gap-2 disabled:opacity-60"
+            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium flex items-center gap-2 transition-colors disabled:opacity-60"
           >
             <Link2 className="w-4 h-4" />
             <span>{creating ? 'Generating...' : 'Generate Invitation Link'}</span>
@@ -238,26 +236,13 @@ export function FamilyInvitationsManager({
 
       {/* Latest Created URL Banner */}
       {latestUrl && (
-        <div
-          className="border rounded-2xl p-5 space-y-3"
-          style={{
-            backgroundColor: 'var(--app-background)',
-            borderColor: 'var(--app-primary)',
-          }}
-        >
+        <div className="bg-[#FAF8F3] border border-[#C4A477] rounded-2xl p-5 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <p className="text-xs font-medium" style={{ color: 'var(--app-primary)' }}>
+            <p className="text-xs font-medium text-[#A98B68]">
               Ready to share for {latestRecipient || 'Family'} (plaintext URL shown once for security)
             </p>
           </div>
-          <p
-            className="text-xs break-all select-all border rounded-xl px-3.5 py-2.5"
-            style={{
-              color: 'var(--app-text)',
-              backgroundColor: 'var(--app-surface)',
-              borderColor: 'var(--app-border)',
-            }}
-          >
+          <p className="text-xs text-[#51483F] break-all select-all bg-white border border-[#E8DED0] rounded-xl px-3.5 py-2.5">
             {latestUrl}
           </p>
           <div className="flex flex-wrap gap-2">
@@ -268,29 +253,25 @@ export function FamilyInvitationsManager({
                 setCopied(true);
                 notify('Invitation link copied.', 'success');
               }}
-              className="app-btn-secondary min-h-[40px] px-4 py-1.5 text-xs font-medium flex items-center gap-1.5"
+              className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center gap-1.5"
             >
-              {copied ? (
-                <Check className="w-3.5 h-3.5" style={{ color: 'var(--app-success)' }} />
-              ) : (
-                <Copy className="w-3.5 h-3.5" style={{ color: 'var(--app-primary)' }} />
-              )}
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5 text-[#A98B68]" />}
               <span>{copied ? 'Copied' : 'Copy Link'}</span>
             </button>
             <a
               href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="app-btn-secondary min-h-[40px] px-4 py-1.5 text-xs font-medium flex items-center gap-1.5"
+              className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center gap-1.5"
             >
-              <MessageCircle className="w-3.5 h-3.5" style={{ color: 'var(--app-success)' }} />
+              <MessageCircle className="w-3.5 h-3.5 text-emerald-700" />
               <span>Share via WhatsApp</span>
             </a>
             <a
               href={`mailto:?subject=${encodeURIComponent(`You're Invited: ${titleDisplay}`)}&body=${encodeURIComponent(shareText)}`}
-              className="app-btn-secondary min-h-[40px] px-4 py-1.5 text-xs font-medium flex items-center gap-1.5"
+              className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center gap-1.5"
             >
-              <Mail className="w-3.5 h-3.5" style={{ color: 'var(--app-primary)' }} />
+              <Mail className="w-3.5 h-3.5 text-[#A98B68]" />
               <span>Share via Email</span>
             </a>
           </div>
@@ -298,34 +279,22 @@ export function FamilyInvitationsManager({
       )}
 
       {/* Invitations History Table */}
-      <div className="app-card overflow-hidden">
-        <div
-          className="px-5 py-4 border-b flex flex-wrap items-center justify-between gap-3"
-          style={{ borderColor: 'var(--app-border)' }}
-        >
-          <h2 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
+      <div className="bg-white border border-[#E8DED0] rounded-2xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E8DED0] flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-serif-display text-2xl text-[#51483F]">
             Invitation History
           </h2>
-          <div
-            className="flex flex-wrap items-center gap-1 p-1 border rounded-xl"
-            style={{
-              backgroundColor: 'var(--app-background)',
-              borderColor: 'var(--app-border)',
-            }}
-          >
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#FAF8F3] border border-[#E8DED0] rounded-xl">
             {(['all', 'pending', 'accepted', 'expired', 'revoked'] as const).map((st) => (
               <button
                 key={st}
                 type="button"
                 onClick={() => setFilter(st)}
                 className={`px-3 py-1 min-h-[34px] text-xs font-medium rounded-lg capitalize transition-colors ${
-                  filter === st ? 'shadow-xs' : ''
-                }`}
-                style={
                   filter === st
-                    ? { backgroundColor: 'var(--app-surface)', color: 'var(--app-text)' }
-                    : { color: 'var(--app-muted)' }
-                }
+                    ? 'bg-white text-[#51483F] shadow-xs'
+                    : 'text-[#7B7065] hover:text-[#51483F]'
+                }`}
               >
                 {st}
               </button>
@@ -334,37 +303,29 @@ export function FamilyInvitationsManager({
         </div>
 
         {loading ? (
-          <div className="p-8 text-center text-sm" style={{ color: 'var(--app-muted)' }}>
-            Loading invitations...
-          </div>
+          <div className="p-8 text-center text-sm text-[#7B7065]">Loading invitations...</div>
         ) : filtered.length === 0 ? (
-          <div className="p-10 text-center text-sm" style={{ color: 'var(--app-muted)' }}>
+          <div className="p-10 text-center text-sm text-[#7B7065]">
             No invitations match this filter yet.
           </div>
         ) : (
-          <div className="divide-y" style={{ borderColor: 'var(--app-border)' }}>
+          <div className="divide-y divide-[#E8DED0]">
             {filtered.map((inv) => (
               <div
                 key={inv.id}
                 className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                style={{ borderColor: 'var(--app-border)' }}
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-medium" style={{ color: 'var(--app-text)' }}>
+                    <p className="text-sm font-medium text-[#51483F]">
                       {inv.invited_name || 'Family Guest'}
                     </p>
-                    <span aria-hidden="true" style={{ color: 'var(--app-border)' }}>
-                      ·
-                    </span>
-                    <span
-                      className="text-xs font-medium capitalize"
-                      style={{ color: statusColorVar(inv.status) }}
-                    >
+                    <span aria-hidden="true" className="text-[#E8DED0]">·</span>
+                    <span className={`text-xs font-medium capitalize ${statusTextClass(inv.status)}`}>
                       {inv.status}
                     </span>
                   </div>
-                  <p className="text-xs tabular-nums" style={{ color: 'var(--app-muted)' }}>
+                  <p className="text-xs text-[#7B7065] tabular-nums">
                     {inv.invited_email ? `${inv.invited_email} · ` : ''}
                     Token {inv.token_prefix}… · Uses {inv.use_count}/{inv.max_uses} · Created{' '}
                     {inv.created_at.slice(0, 10)}
@@ -376,17 +337,16 @@ export function FamilyInvitationsManager({
                   <button
                     type="button"
                     onClick={() => handleResend(inv)}
-                    className="app-btn-secondary min-h-[38px] px-3 py-1.5 text-xs font-medium flex items-center gap-1.5"
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center gap-1.5"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" style={{ color: 'var(--app-primary)' }} />
+                    <RefreshCw className="w-3.5 h-3.5 text-[#A98B68]" />
                     <span>New Link</span>
                   </button>
                   {inv.status !== 'revoked' && (
                     <button
                       type="button"
                       onClick={() => handleRevoke(inv)}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl border hover:border-rose-300 hover:bg-rose-50 text-xs font-medium hover:text-rose-700 flex items-center gap-1.5"
-                      style={{ borderColor: 'var(--app-border)', color: 'var(--app-muted)' }}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#E8DED0] hover:border-rose-300 hover:bg-rose-50 text-xs font-medium text-[#7B7065] hover:text-rose-700 flex items-center gap-1.5"
                     >
                       <Ban className="w-3.5 h-3.5" />
                       <span>Revoke</span>

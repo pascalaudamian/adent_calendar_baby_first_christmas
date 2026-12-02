@@ -10,8 +10,6 @@ import type {
   AccessMode,
   CalendarThemeConfig,
   DayStatus,
-  GlobalAppearanceConfig,
-  GlobalThemeId,
   PublicCalendarDay,
   PublicCalendarResponse,
   ThemeId,
@@ -358,30 +356,6 @@ async function requireThemeCustomizer(
       res.status(404).json({ error: msg });
       return;
     }
-    res.status(401).json({ error: 'Authentication verification failed.' });
-  }
-}
-
-async function requirePlatformAdmin(
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const user = await resolveAuthenticatedUser(req);
-    if (!user) {
-      res.status(401).json({ error: 'Authentication required. Please sign in.' });
-      return;
-    }
-    if (user.role !== 'admin') {
-      res.status(403).json({
-        error: 'Forbidden: only authorized platform administrators can manage Global Appearance & Brand Studio.',
-      });
-      return;
-    }
-    req.authUser = user;
-    next();
-  } catch {
     res.status(401).json({ error: 'Authentication verification failed.' });
   }
 }
@@ -1527,79 +1501,6 @@ export async function createApiApp(): Promise<Express> {
         req.authUser!.id
       );
       res.json({ theme });
-    } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
-    }
-  });
-
-  // ---------------------------------------------------------------------------
-  // Global Appearance & Brand Studio Routes (Platform Admin Only)
-  // ---------------------------------------------------------------------------
-  app.get('/api/global-appearance', async (_req, res) => {
-    try {
-      const data = await repository.getGlobalAppearance();
-      res.setHeader('Cache-Control', 'no-store');
-      res.json(data);
-    } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
-    }
-  });
-
-  app.get('/api/admin/global-appearance', requirePlatformAdmin, async (_req, res) => {
-    try {
-      const data = await repository.getAdminGlobalAppearance();
-      res.setHeader('Cache-Control', 'no-store');
-      res.json(data);
-    } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
-    }
-  });
-
-  app.put('/api/admin/global-appearance', requirePlatformAdmin, async (req: AuthenticatedRequest, res) => {
-    try {
-      const body = (req.body || {}) as Partial<GlobalAppearanceConfig>;
-      const updated = await repository.updateGlobalAppearance(body, req.authUser!);
-      res.json(updated);
-    } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
-    }
-  });
-
-  app.post('/api/admin/global-appearance/apply-theme', requirePlatformAdmin, async (req: AuthenticatedRequest, res) => {
-    try {
-      const { theme_id } = (req.body || {}) as { theme_id?: GlobalThemeId };
-      if (!theme_id || !['ruby-christmas', 'nordic-festive', 'candy-christmas'].includes(theme_id)) {
-        res.status(400).json({ error: 'Please select one of the valid global themes.' });
-        return;
-      }
-      const updated = await repository.applyGlobalTheme(theme_id, req.authUser!);
-      res.json(updated);
-    } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
-    }
-  });
-
-  app.post('/api/admin/global-appearance/restore-previous', requirePlatformAdmin, async (req: AuthenticatedRequest, res) => {
-    try {
-      const updated = await repository.restorePreviousGlobalAppearance(req.authUser!);
-      res.json(updated);
-    } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
-    }
-  });
-
-  app.post('/api/admin/global-appearance/reset', requirePlatformAdmin, async (req: AuthenticatedRequest, res) => {
-    try {
-      const { scope, theme_id } = (req.body || {}) as {
-        scope?: 'theme' | 'all';
-        theme_id?: GlobalThemeId;
-      };
-      const updated = await repository.resetGlobalAppearance(
-        scope === 'theme' ? 'theme' : 'all',
-        theme_id,
-        req.authUser!
-      );
-      res.json(updated);
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }

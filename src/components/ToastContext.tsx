@@ -70,45 +70,29 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className="pointer-events-auto flex items-start gap-3 px-4 py-3 border shadow-lg transition-all duration-200"
-            style={{
-              backgroundColor: 'var(--app-surface)',
-              borderRadius: 'var(--app-btn-radius)',
-              borderColor:
-                toast.tone === 'error'
-                  ? 'var(--app-error)'
-                  : toast.tone === 'success'
-                  ? 'var(--app-success)'
-                  : 'var(--app-border)',
-              color:
-                toast.tone === 'error' ? 'var(--app-error)' : 'var(--app-text)',
-            }}
+            className={`pointer-events-auto flex items-start gap-3 px-4 py-3 rounded-xl border bg-white shadow-lg transition-all duration-200 ${
+              toast.tone === 'error'
+                ? 'border-rose-200 text-rose-900'
+                : toast.tone === 'success'
+                ? 'border-[#C4A477]/50 text-[#51483F]'
+                : 'border-[#E8DED0] text-[#51483F]'
+            }`}
           >
             {toast.tone === 'success' && (
-              <CheckCircle2
-                className="w-4 h-4 shrink-0 mt-0.5"
-                style={{ color: 'var(--app-success)' }}
-              />
+              <CheckCircle2 className="w-4 h-4 text-[#A98B68] shrink-0 mt-0.5" />
             )}
             {toast.tone === 'error' && (
-              <AlertCircle
-                className="w-4 h-4 shrink-0 mt-0.5"
-                style={{ color: 'var(--app-error)' }}
-              />
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
             )}
             {toast.tone === 'info' && (
-              <Info
-                className="w-4 h-4 shrink-0 mt-0.5"
-                style={{ color: 'var(--app-primary)' }}
-              />
+              <Info className="w-4 h-4 text-[#C4A477] shrink-0 mt-0.5" />
             )}
             <p className="text-sm leading-snug flex-1">{toast.message}</p>
             <button
               type="button"
               onClick={() => setToasts((prev) => prev.filter((t) => t.id !== toast.id))}
               aria-label="Dismiss notification"
-              className="p-0.5 shrink-0 opacity-70 hover:opacity-100"
-              style={{ color: 'var(--app-muted)' }}
+              className="text-[#7B7065] hover:text-[#51483F] p-0.5 shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -119,51 +103,41 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {/* Confirmation Dialog */}
       {confirmState && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#51483F]/40 backdrop-blur-xs p-4"
           onClick={() => handleConfirmChoice(false)}
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-dialog-title"
         >
           <div
-            className="app-surface max-w-md w-full p-6 shadow-xl"
+            className="bg-white border border-[#E8DED0] rounded-2xl max-w-md w-full p-6 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <h3
               id="confirm-dialog-title"
-              className="font-serif-display text-2xl font-medium"
-              style={{ color: 'var(--app-text)' }}
+              className="font-serif-display text-2xl font-medium text-[#51483F]"
             >
               {confirmState.options.title}
             </h3>
-            <p
-              className="mt-2 text-sm leading-relaxed"
-              style={{ color: 'var(--app-muted)' }}
-            >
+            <p className="mt-2 text-sm text-[#7B7065] leading-relaxed">
               {confirmState.options.description}
             </p>
             <div className="mt-6 flex items-center justify-end gap-3">
               <button
                 type="button"
                 onClick={() => handleConfirmChoice(false)}
-                className="app-btn-secondary px-4 py-2.5 min-h-[44px] text-sm font-medium whitespace-nowrap"
+                className="px-4 py-2.5 min-h-[44px] rounded-xl text-sm font-medium text-[#51483F] bg-[#FAF8F3] border border-[#E8DED0] hover:bg-[#E8DED0]/50 transition-colors whitespace-nowrap"
               >
                 {confirmState.options.cancelLabel || 'Cancel'}
               </button>
               <button
                 type="button"
                 onClick={() => handleConfirmChoice(true)}
-                className={`px-5 py-2.5 min-h-[44px] text-sm font-medium transition-colors whitespace-nowrap ${
-                  confirmState.options.destructive ? 'text-white' : 'app-btn-primary'
-                }`}
-                style={
+                className={`px-5 py-2.5 min-h-[44px] rounded-xl text-sm font-medium text-white transition-colors whitespace-nowrap ${
                   confirmState.options.destructive
-                    ? {
-                        backgroundColor: 'var(--app-error)',
-                        borderRadius: 'var(--app-btn-radius)',
-                      }
-                    : undefined
-                }
+                    ? 'bg-rose-700 hover:bg-rose-800'
+                    : 'bg-[#A98B68] hover:bg-[#8E7354]'
+                }`}
               >
                 {confirmState.options.confirmLabel || 'Confirm'}
               </button>

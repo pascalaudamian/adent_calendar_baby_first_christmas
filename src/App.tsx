@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Menu, Share2 } from 'lucide-react';
 import type {
   ActivityLogRecord,
@@ -36,7 +36,6 @@ import {
   mergeThemeConfig,
 } from './lib/themes';
 import { ToastProvider, useToast } from './components/ToastContext';
-import { GlobalAppearanceProvider } from './components/GlobalAppearanceContext';
 import { ThemeBackgroundLayer } from './components/ThemeBackgroundLayer';
 import { ThemeEffectsCanvas } from './components/ThemeEffectsCanvas';
 import { Header, type AppRoute } from './components/Header';
@@ -57,7 +56,6 @@ import { PhotoUploader } from './components/admin/PhotoUploader';
 import { AdminGalleryView } from './components/admin/AdminGalleryView';
 import { MessagesManager } from './components/admin/MessagesManager';
 import { DesignThemesPanel } from './components/admin/DesignThemesPanel';
-import { AppearanceBrandStudioPanel } from './components/admin/AppearanceBrandStudioPanel';
 import { SettingsPanel } from './components/admin/SettingsPanel';
 import { FamilyInvitationsManager } from './components/admin/FamilyInvitationsManager';
 import { FamilyMembersManager } from './components/admin/FamilyMembersManager';
@@ -81,9 +79,6 @@ const ADMIN_PATH_TO_TAB: Record<string, AdminTab> = {
   photos: 'photos',
   messages: 'messages',
   design: 'design',
-  'brand-studio': 'brand-studio',
-  appearance: 'brand-studio',
-  'global-themes': 'brand-studio',
   invitations: 'invitations',
   family: 'family',
   gallery: 'gallery',
@@ -678,11 +673,8 @@ function AppContent() {
   ) {
     if (authChecking && route === 'login') {
       return (
-        <div
-          className="min-h-screen flex items-center justify-center px-4"
-          style={{ backgroundColor: 'var(--app-background)' }}
-        >
-          <p className="font-serif-display text-2xl" style={{ color: 'var(--app-muted)' }}>
+        <div className="min-h-screen bg-[#FAF8F3] flex items-center justify-center px-4">
+          <p className="font-serif-display text-2xl text-[#7B7065]">
             Checking session...
           </p>
         </div>
@@ -734,11 +726,8 @@ function AppContent() {
   if (route === 'admin') {
     if (authChecking) {
       return (
-        <div
-          className="min-h-screen flex items-center justify-center"
-          style={{ backgroundColor: 'var(--app-background)' }}
-        >
-          <p className="font-serif-display text-2xl" style={{ color: 'var(--app-muted)' }}>
+        <div className="min-h-screen bg-[#FAF8F3] flex items-center justify-center">
+          <p className="font-serif-display text-2xl text-[#7B7065]">
             Loading Parent Studio...
           </p>
         </div>
@@ -747,22 +736,17 @@ function AppContent() {
 
     if (authError) {
       return (
-        <div
-          className="min-h-screen flex items-center justify-center px-4"
-          style={{ backgroundColor: 'var(--app-background)' }}
-        >
-          <div className="max-w-md w-full app-surface p-8 text-center">
-            <h1 className="font-serif-display text-3xl" style={{ color: 'var(--app-text)' }}>
+        <div className="min-h-screen bg-[#FAF8F3] flex items-center justify-center px-4">
+          <div className="max-w-md w-full bg-white border border-[#E8DED0] rounded-3xl p-8 text-center shadow-[0_18px_45px_-22px_rgba(81,72,63,0.18)]">
+            <h1 className="font-serif-display text-3xl text-[#51483F]">
               Unable to Verify Session
             </h1>
-            <p className="mt-2 text-sm leading-relaxed" style={{ color: 'var(--app-muted)' }}>
-              {authError}
-            </p>
+            <p className="mt-2 text-sm text-[#7B7065] leading-relaxed">{authError}</p>
             <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
               <button
                 type="button"
                 onClick={() => void checkAuthAndInit()}
-                className="app-btn-primary min-h-[44px] px-5 py-2.5 text-sm font-medium"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors"
               >
                 Retry Verification
               </button>
@@ -772,7 +756,7 @@ function AppContent() {
                   setAuthError(null);
                   void navigate('login');
                 }}
-                className="app-btn-secondary min-h-[44px] px-5 py-2.5 text-sm font-medium"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-[#51483F] text-sm font-medium hover:bg-[#F3EDE2] transition-colors"
               >
                 Go to Sign In
               </button>
@@ -832,7 +816,6 @@ function AppContent() {
       if (tab === 'overview' || tab === 'calendar' || tab === 'gallery' || tab === 'account') {
         return true;
       }
-      if (tab === 'brand-studio') return authStatus?.user?.role === 'admin';
       if (tab === 'photos' || tab === 'messages') return canEditContent;
       if (tab === 'design') return canCustomizeTheme || isCalendarAdmin;
       if (tab === 'invitations' || tab === 'family' || tab === 'settings') {
@@ -844,10 +827,7 @@ function AppContent() {
     const effectiveTab: AdminTab = isAllowedTab(adminTab) ? adminTab : 'overview';
 
     return (
-      <div
-        className="min-h-screen flex flex-col lg:flex-row"
-        style={{ backgroundColor: 'var(--app-background)', color: 'var(--app-text)' }}
-      >
+      <div className="min-h-screen bg-[#FAF8F3] flex flex-col lg:flex-row">
         <AdminSidebar
           activeTab={effectiveTab}
           user={authStatus.user}
@@ -870,23 +850,16 @@ function AppContent() {
 
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Mobile Admin Header */}
-          <div
-            className="lg:hidden sticky top-0 z-30 h-14 backdrop-blur-md border-b px-4 flex items-center justify-between gap-2"
-            style={{
-              backgroundColor: 'var(--app-surface)',
-              borderColor: 'var(--app-border)',
-            }}
-          >
+          <div className="lg:hidden sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-[#E8DED0] px-4 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setAdminMobileOpen(true)}
               aria-label="Open admin navigation"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center"
-              style={{ color: 'var(--app-text)' }}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#51483F]"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <span className="font-serif-display text-xl truncate" style={{ color: 'var(--app-text)' }}>
+            <span className="font-serif-display text-xl text-[#51483F] truncate">
               {adminSettings?.calendar_title || 'Parent Studio'}
             </span>
             {isCalendarAdmin ? (
@@ -894,7 +867,7 @@ function AppContent() {
                 type="button"
                 onClick={() => setShareModalOpen(true)}
                 aria-label="Share My Advent Calendar"
-                className="app-btn-primary min-h-[40px] px-3 text-xs font-medium flex items-center gap-1.5 shrink-0"
+                className="min-h-[40px] px-3 rounded-xl bg-[#C4A477] text-white text-xs font-medium flex items-center gap-1.5 shrink-0"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>Share</span>
@@ -903,8 +876,7 @@ function AppContent() {
               <button
                 type="button"
                 onClick={() => void navigate('calendar', 'overview', activeStudioCalendarId || undefined)}
-                className="text-xs font-medium min-h-[44px] px-2"
-                style={{ color: 'var(--app-primary)' }}
+                className="text-xs font-medium text-[#A98B68] min-h-[44px] px-2"
               >
                 Calendar
               </button>
@@ -1009,8 +981,6 @@ function AppContent() {
                   await loadPublic(activeStudioCalendarId);
                 }}
               />
-            ) : effectiveTab === 'brand-studio' && authStatus.user.role === 'admin' ? (
-              <AppearanceBrandStudioPanel />
             ) : effectiveTab === 'invitations' && isCalendarAdmin && adminSettings ? (
               <FamilyInvitationsManager
                 calendarId={activeStudioCalendarId}
@@ -1048,7 +1018,7 @@ function AppContent() {
                 onLogout={handleLogout}
               />
             ) : (
-              <div className="py-12 text-center text-sm" style={{ color: 'var(--app-muted)' }}>
+              <div className="py-12 text-center text-sm text-[#7B7065]">
                 Loading workspace...
               </div>
             )}
@@ -1090,8 +1060,6 @@ function AppContent() {
   const calendarMeta = publicData?.calendar;
   const activePublicTheme = publicData?.theme;
   const isDarkTheme = Boolean(activePublicTheme?.custom_design_settings?.isDark);
-  const titleFontFamily =
-    FONT_FAMILY_MAP[activePublicTheme?.typography_settings?.titleFont || 'cormorant'];
   const bodyFontFamily =
     FONT_FAMILY_MAP[activePublicTheme?.typography_settings?.bodyFont || 'plus-jakarta'];
 
@@ -1111,16 +1079,12 @@ function AppContent() {
 
   return (
     <div
-      className="calendar-scope min-h-screen flex flex-col relative overflow-x-hidden"
-      style={
-        {
-          fontFamily: bodyFontFamily,
-          backgroundColor: activePublicTheme?.background_color || '#FAF8F3',
-          color: activePublicTheme?.typography_settings?.titleColor || '#51483F',
-          '--calendar-heading-font': titleFontFamily,
-          '--calendar-body-font': bodyFontFamily,
-        } as CSSProperties
-      }
+      className="min-h-screen flex flex-col relative overflow-x-hidden"
+      style={{
+        fontFamily: bodyFontFamily,
+        backgroundColor: activePublicTheme?.background_color || '#FAF8F3',
+        color: activePublicTheme?.typography_settings?.titleColor || '#51483F',
+      }}
     >
       <ThemeBackgroundLayer theme={activePublicTheme} />
       <ThemeEffectsCanvas
@@ -1322,9 +1286,7 @@ function AppContent() {
 export default function App() {
   return (
     <ToastProvider>
-      <GlobalAppearanceProvider>
-        <AppContent />
-      </GlobalAppearanceProvider>
+      <AppContent />
     </ToastProvider>
   );
 }

@@ -10,9 +10,6 @@ import type {
   DashboardStats,
   DayStatus,
   FamilyInvitationRecord,
-  GlobalAppearanceConfig,
-  GlobalAppearanceHistoryRecord,
-  GlobalThemeId,
   InvitationPreviewResponse,
   PublicCalendarResponse,
   ThemeId,
@@ -573,71 +570,3 @@ export function removeCalendarMember(
     method: 'DELETE',
   });
 }
-
-// -----------------------------------------------------------------------------
-// Global Appearance & Brand Studio APIs
-// -----------------------------------------------------------------------------
-export function fetchGlobalAppearance(): Promise<{
-  appearance: GlobalAppearanceConfig;
-  hasPrevious: boolean;
-}> {
-  return apiFetch('/api/global-appearance');
-}
-
-export function fetchAdminGlobalAppearance(): Promise<{
-  appearance: GlobalAppearanceConfig;
-  history: GlobalAppearanceHistoryRecord[];
-  hasPrevious: boolean;
-}> {
-  return apiFetch('/api/admin/global-appearance');
-}
-
-export function updateAdminGlobalAppearance(
-  payload: Partial<GlobalAppearanceConfig>
-): Promise<{
-  appearance: GlobalAppearanceConfig;
-  history: GlobalAppearanceHistoryRecord[];
-  hasPrevious: boolean;
-}> {
-  return apiFetch('/api/admin/global-appearance', {
-    method: 'PUT',
-    body: JSON.stringify(payload),
-  });
-}
-
-export function applyGlobalAppearanceTheme(themeId: GlobalThemeId): Promise<{
-  appearance: GlobalAppearanceConfig;
-  history: GlobalAppearanceHistoryRecord[];
-  hasPrevious: boolean;
-}> {
-  return apiFetch('/api/admin/global-appearance/apply-theme', {
-    method: 'POST',
-    body: JSON.stringify({ theme_id: themeId }),
-  });
-}
-
-export function restorePreviousGlobalAppearance(): Promise<{
-  appearance: GlobalAppearanceConfig;
-  history: GlobalAppearanceHistoryRecord[];
-  hasPrevious: boolean;
-}> {
-  return apiFetch('/api/admin/global-appearance/restore-previous', {
-    method: 'POST',
-    body: JSON.stringify({}),
-  });
-}
-
-export function resetGlobalAppearance(
-  scope: 'theme' | 'all',
-  themeId?: GlobalThemeId
-): Promise<{
-  appearance: GlobalAppearanceConfig;
-  history: GlobalAppearanceHistoryRecord[];
-  hasPrevious: boolean;
-}> {
-  return apiFetch('/api/admin/global-appearance/reset', {
-    method: 'POST',
-    body: JSON.stringify({ scope, theme_id: themeId }),
-  });
-}
-

@@ -64,21 +64,13 @@ export function CreateCalendarModal({
       onClick={onClose}
     >
       <div
-        className="app-surface w-full max-w-3xl shadow-2xl overflow-hidden my-6 flex flex-col max-h-[90dvh]"
+        className="w-full max-w-3xl bg-white border border-[#E8DED0] rounded-3xl shadow-2xl overflow-hidden my-6 flex flex-col max-h-[90dvh]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div
-          className="px-6 py-5 border-b flex items-center justify-between gap-4 shrink-0"
-          style={{ borderColor: 'var(--app-border)' }}
-        >
+        <div className="px-6 py-5 border-b border-[#E8DED0] flex items-center justify-between gap-4 shrink-0">
           <div>
-            <p className="text-xs font-medium" style={{ color: 'var(--app-primary)' }}>
-              Multi-Calendar Studio
-            </p>
-            <h2
-              className="mt-0.5 font-serif-display text-3xl font-medium"
-              style={{ color: 'var(--app-text)' }}
-            >
+            <p className="text-xs font-medium text-[#A98B68]">Multi-Calendar Studio</p>
+            <h2 className="mt-0.5 font-serif-display text-3xl font-medium text-[#51483F]">
               Create New Advent Calendar
             </h2>
           </div>
@@ -86,8 +78,7 @@ export function CreateCalendarModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center"
-            style={{ color: 'var(--app-muted)' }}
+            className="min-h-[40px] min-w-[40px] rounded-xl text-[#7B7065] hover:text-[#51483F] flex items-center justify-center"
           >
             <X className="w-5 h-5" />
           </button>
@@ -96,7 +87,7 @@ export function CreateCalendarModal({
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 Calendar Title *
               </label>
               <input
@@ -104,12 +95,12 @@ export function CreateCalendarModal({
                 value={calendarTitle}
                 onChange={(e) => setCalendarTitle(e.target.value)}
                 placeholder="e.g. Leo's Winter Memories"
-                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 Child / Family Name (Optional)
               </label>
               <input
@@ -117,12 +108,12 @@ export function CreateCalendarModal({
                 value={babyName}
                 onChange={(e) => setBabyName(e.target.value)}
                 placeholder="e.g. Leo"
-                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 Calendar Year
               </label>
               <input
@@ -131,12 +122,12 @@ export function CreateCalendarModal({
                 max={2100}
                 value={calendarYear}
                 onChange={(e) => setCalendarYear(Number(e.target.value))}
-                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm tabular-nums"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] tabular-nums"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 Start Date &amp; Days
               </label>
               <div className="grid grid-cols-2 gap-2">
@@ -144,7 +135,7 @@ export function CreateCalendarModal({
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="app-input min-h-[44px] px-3 py-2 text-xs"
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F]"
                 />
                 <input
                   type="number"
@@ -152,19 +143,19 @@ export function CreateCalendarModal({
                   max={31}
                   value={totalDays}
                   onChange={(e) => setTotalDays(Number(e.target.value))}
-                  className="app-input min-h-[44px] px-3 py-2 text-xs tabular-nums"
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F] tabular-nums"
                 />
               </div>
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 Timezone
               </label>
               <select
                 value={timezone}
                 onChange={(e) => setTimezone(e.target.value)}
-                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               >
                 <option value="Europe/Bucharest">Europe/Bucharest</option>
                 <option value="Europe/London">Europe/London</option>
@@ -179,10 +170,10 @@ export function CreateCalendarModal({
 
           <div className="space-y-3">
             <div>
-              <h3 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
+              <h3 className="font-serif-display text-2xl text-[#51483F]">
                 Choose Initial Calendar Theme
               </h3>
-              <p className="text-xs" style={{ color: 'var(--app-muted)' }}>
+              <p className="text-xs text-[#7B7065]">
                 Every calendar keeps its own theme, background, and styling independently.
               </p>
             </div>
@@ -193,21 +184,18 @@ export function CreateCalendarModal({
             />
           </div>
 
-          <div
-            className="pt-4 border-t flex items-center justify-end gap-3"
-            style={{ borderColor: 'var(--app-border)' }}
-          >
+          <div className="pt-4 border-t border-[#E8DED0] flex items-center justify-end gap-3">
             <button
               type="button"
               onClick={onClose}
-              className="app-btn-secondary min-h-[44px] px-4 py-2 text-sm font-medium"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-[#E8DED0] text-sm font-medium text-[#7B7065] hover:text-[#51483F]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={creating}
-              className="app-btn-primary min-h-[44px] px-6 py-2.5 text-sm font-medium flex items-center gap-2 disabled:opacity-60"
+              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium flex items-center gap-2 disabled:opacity-60"
             >
               <CalendarPlus className="w-4 h-4" />
               <span>{creating ? 'Creating Calendar...' : 'Create Calendar'}</span>

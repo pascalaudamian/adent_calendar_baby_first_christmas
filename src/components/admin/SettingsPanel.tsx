@@ -110,18 +110,12 @@ export function SettingsPanel({
 
   return (
     <div className="space-y-8 max-w-4xl">
-      <div
-        className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b"
-        style={{ borderColor: 'var(--app-border)' }}
-      >
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#E8DED0]">
         <div>
-          <h1
-            className="font-serif-display text-3xl sm:text-4xl font-medium"
-            style={{ color: 'var(--app-text)' }}
-          >
-            Calendar Settings &amp; Privacy
+          <h1 className="font-serif-display text-3xl sm:text-4xl font-medium text-[#51483F]">
+            Calendar Settings & Privacy
           </h1>
-          <p className="mt-1 text-sm" style={{ color: 'var(--app-muted)' }}>
+          <p className="mt-1 text-sm text-[#7B7065]">
             Personalize your baby&apos;s calendar, schedule timezone, and family privacy controls.
           </p>
         </div>
@@ -131,7 +125,7 @@ export function SettingsPanel({
             <button
               type="button"
               onClick={onOpenDesignThemes}
-              className="app-btn-primary min-h-[42px] px-4 py-2 text-xs font-medium flex items-center gap-2"
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-xs font-medium flex items-center gap-2"
             >
               <Palette className="w-4 h-4" />
               <span>Design &amp; Themes</span>
@@ -140,9 +134,9 @@ export function SettingsPanel({
           <button
             type="button"
             onClick={() => setShowPreview((v) => !v)}
-            className="app-btn-secondary min-h-[42px] px-4 py-2 text-xs font-medium flex items-center gap-2"
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-white border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center gap-2"
           >
-            <Eye className="w-4 h-4" style={{ color: 'var(--app-primary)' }} />
+            <Eye className="w-4 h-4 text-[#A98B68]" />
             <span>{showPreview ? 'Hide Live Preview' : 'Preview Changes'}</span>
           </button>
         </div>
@@ -150,31 +144,20 @@ export function SettingsPanel({
 
       {/* Live Preview Panel before saving */}
       {showPreview && (
-        <div
-          className="border rounded-3xl p-6 sm:p-8"
-          style={{
-            backgroundColor: 'var(--app-background)',
-            borderColor: 'var(--app-primary)',
-          }}
-        >
-          <p className="text-xs font-medium" style={{ color: 'var(--app-primary)' }}>
+        <div className="bg-[#FAF8F3] border border-[#C4A477]/60 rounded-3xl p-6 sm:p-8">
+          <p className="text-xs font-medium text-[#A98B68]">
             Hero Preview · December {form.calendar_year} · {form.timezone}
           </p>
           {form.baby_name && (
-            <p
-              className="mt-2 font-handwritten text-2xl"
-              style={{ color: 'var(--app-primary)' }}
-            >
+            <p className="mt-2 font-handwritten text-2xl text-[#A98B68]">
               For {form.baby_name}
             </p>
           )}
-          <h2 className="mt-1 font-serif-display text-3xl sm:text-4xl" style={{ color: 'var(--app-text)' }}>
+          <h2 className="mt-1 font-serif-display text-3xl sm:text-4xl text-[#51483F]">
             {form.hero_title}
           </h2>
-          <p className="mt-2 text-sm" style={{ color: 'var(--app-muted)' }}>
-            {form.hero_subtitle}
-          </p>
-          <div className="mt-4 flex flex-wrap gap-3 text-xs" style={{ color: 'var(--app-muted)' }}>
+          <p className="mt-2 text-sm text-[#7B7065]">{form.hero_subtitle}</p>
+          <div className="mt-4 flex flex-wrap gap-3 text-xs text-[#7B7065]">
             <span>Countdown: {form.countdown_visible ? 'Visible' : 'Hidden'}</span>
             <span>·</span>
             <span>Music: {form.music_enabled ? 'Available' : 'Disabled'}</span>
@@ -188,14 +171,14 @@ export function SettingsPanel({
 
       <form onSubmit={handleSaveSettings} className="space-y-6">
         {/* General & Identity */}
-        <div className="app-card p-6 space-y-4">
-          <h2 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
-            Calendar Identity &amp; Schedule
+        <div className="bg-white border border-[#E8DED0] rounded-2xl p-6 space-y-4">
+          <h2 className="font-serif-display text-2xl text-[#51483F]">
+            Calendar Identity & Schedule
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 Baby&apos;s Name (Optional)
               </label>
               <input
@@ -203,24 +186,24 @@ export function SettingsPanel({
                 value={form.baby_name}
                 onChange={(e) => setForm({ ...form, baby_name: e.target.value })}
                 placeholder="e.g. Clara"
-                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 Calendar Title
               </label>
               <input
                 type="text"
                 value={form.calendar_title}
                 onChange={(e) => setForm({ ...form, calendar_title: e.target.value })}
-                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 Calendar Year
               </label>
               <input
@@ -229,18 +212,18 @@ export function SettingsPanel({
                 max={2100}
                 value={form.calendar_year}
                 onChange={(e) => setForm({ ...form, calendar_year: Number(e.target.value) })}
-                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm tabular-nums"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] tabular-nums"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 Timezone
               </label>
               <select
                 value={form.timezone}
                 onChange={(e) => setForm({ ...form, timezone: e.target.value })}
-                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               >
                 {TIMEZONE_OPTIONS.map((tz) => (
                   <option key={tz} value={tz}>
@@ -251,31 +234,31 @@ export function SettingsPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 Start Date
               </label>
               <input
                 type="date"
                 value={form.start_date}
                 onChange={(e) => setForm({ ...form, start_date: e.target.value })}
-                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 End Date
               </label>
               <input
                 type="date"
                 value={form.end_date}
                 onChange={(e) => setForm({ ...form, end_date: e.target.value })}
-                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 Number of Calendar Days
               </label>
               <input
@@ -284,41 +267,41 @@ export function SettingsPanel({
                 max={31}
                 value={form.total_days}
                 onChange={(e) => setForm({ ...form, total_days: Number(e.target.value) })}
-                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm tabular-nums"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F] tabular-nums"
               />
             </div>
           </div>
 
           <div className="pt-2 space-y-4">
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 Hero Title
               </label>
               <input
                 type="text"
                 value={form.hero_title}
                 onChange={(e) => setForm({ ...form, hero_title: e.target.value })}
-                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 Hero Subtitle
               </label>
               <input
                 type="text"
                 value={form.hero_subtitle}
                 onChange={(e) => setForm({ ...form, hero_subtitle: e.target.value })}
-                className="app-input w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
           </div>
         </div>
 
         {/* Experience Toggles */}
-        <div className="app-card p-6 space-y-4">
-          <h2 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
-            Atmosphere &amp; Visibility
+        <div className="bg-white border border-[#E8DED0] rounded-2xl p-6 space-y-4">
+          <h2 className="font-serif-display text-2xl text-[#51483F]">
+            Atmosphere & Visibility
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -330,23 +313,16 @@ export function SettingsPanel({
             ].map((toggle) => (
               <label
                 key={toggle.key}
-                className="flex items-center justify-between gap-3 p-3.5 rounded-xl border cursor-pointer min-h-[48px]"
-                style={{
-                  backgroundColor: 'var(--app-background)',
-                  borderColor: 'var(--app-border)',
-                }}
+                className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] cursor-pointer min-h-[48px]"
               >
-                <span className="text-base sm:text-sm" style={{ color: 'var(--app-text)' }}>
-                  {toggle.label}
-                </span>
+                <span className="text-base sm:text-sm text-[#51483F]">{toggle.label}</span>
                 <input
                   type="checkbox"
                   checked={Boolean(form[toggle.key as keyof typeof form])}
                   onChange={(e) =>
                     setForm({ ...form, [toggle.key]: e.target.checked })
                   }
-                  className="w-4 h-4"
-                  style={{ accentColor: 'var(--app-primary)' }}
+                  className="w-4 h-4 accent-[#C4A477]"
                 />
               </label>
             ))}
@@ -354,12 +330,12 @@ export function SettingsPanel({
         </div>
 
         {/* Family Access & Privacy */}
-        <div className="app-card p-6 space-y-5">
+        <div className="bg-white border border-[#E8DED0] rounded-2xl p-6 space-y-5">
           <div>
-            <h2 className="font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
-              Family Access &amp; Privacy Mode
+            <h2 className="font-serif-display text-2xl text-[#51483F]">
+              Family Access & Privacy Mode
             </h2>
-            <p className="text-xs mt-1" style={{ color: 'var(--app-muted)' }}>
+            <p className="text-xs text-[#7B7065] mt-1">
               Future photographs remain strictly inaccessible in all modes until their scheduled date arrives.
             </p>
           </div>
@@ -376,41 +352,26 @@ export function SettingsPanel({
                 title: 'Family Passphrase + Invitations',
                 desc: 'Guests may enter via a shared family passphrase or personal invitation link.',
               },
-            ].map((opt) => {
-              const selected =
-                form.access_mode === opt.id || (opt.id === 'invite' && form.access_mode === 'public');
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setForm({ ...form, access_mode: opt.id })}
-                  className="p-4 rounded-xl border text-left transition-colors"
-                  style={
-                    selected
-                      ? {
-                          backgroundColor: 'var(--app-primary-soft)',
-                          borderColor: 'var(--app-primary)',
-                        }
-                      : {
-                          backgroundColor: 'var(--app-surface)',
-                          borderColor: 'var(--app-border)',
-                        }
-                  }
-                >
-                  <p className="text-sm font-medium" style={{ color: 'var(--app-text)' }}>
-                    {opt.title}
-                  </p>
-                  <p className="mt-1 text-xs leading-snug" style={{ color: 'var(--app-muted)' }}>
-                    {opt.desc}
-                  </p>
-                </button>
-              );
-            })}
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setForm({ ...form, access_mode: opt.id })}
+                className={`p-4 rounded-xl border text-left transition-colors ${
+                  form.access_mode === opt.id || (opt.id === 'invite' && form.access_mode === 'public')
+                    ? 'bg-[#FAF8F3] border-[#C4A477]'
+                    : 'bg-white border-[#E8DED0] hover:border-[#C4A477]/60'
+                }`}
+              >
+                <p className="text-sm font-medium text-[#51483F]">{opt.title}</p>
+                <p className="mt-1 text-xs text-[#7B7065] leading-snug">{opt.desc}</p>
+              </button>
+            ))}
           </div>
 
           {form.access_mode === 'password' && (
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--app-text)' }}>
+              <label className="block text-xs font-medium text-[#51483F] mb-1.5">
                 {settings.has_family_password
                   ? 'Update Family Passphrase (leave blank to keep existing)'
                   : 'Set Family Passphrase'}
@@ -420,7 +381,7 @@ export function SettingsPanel({
                 value={form.new_family_password}
                 onChange={(e) => setForm({ ...form, new_family_password: e.target.value })}
                 placeholder="Enter shared family passphrase"
-                className="app-input w-full max-w-md min-h-[44px] px-3.5 py-2 text-base sm:text-sm"
+                className="w-full max-w-md min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
               />
             </div>
           )}
@@ -430,7 +391,7 @@ export function SettingsPanel({
           <button
             type="submit"
             disabled={saving}
-            className="app-btn-primary min-h-[46px] px-6 py-2.5 text-sm font-medium flex items-center gap-2 disabled:opacity-50"
+            className="min-h-[46px] px-6 py-2.5 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors flex items-center gap-2 disabled:opacity-50"
           >
             <Check className="w-4 h-4" />
             <span>{saving ? 'Saving...' : 'Save Settings'}</span>
@@ -440,16 +401,16 @@ export function SettingsPanel({
 
       {/* Dedicated Workspace Shortcuts */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="app-card p-6 flex flex-col justify-between gap-4">
+        <div className="bg-white border border-[#E8DED0] rounded-2xl p-6 flex flex-col justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2" style={{ color: 'var(--app-primary)' }}>
+            <div className="flex items-center gap-2 text-[#A98B68]">
               <MailPlus className="w-4 h-4" />
               <span className="text-xs font-medium">Private Sharing</span>
             </div>
-            <h2 className="mt-1 font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
+            <h2 className="mt-1 font-serif-display text-2xl text-[#51483F]">
               Family Invitations
             </h2>
-            <p className="mt-1 text-xs leading-relaxed" style={{ color: 'var(--app-muted)' }}>
+            <p className="mt-1 text-xs text-[#7B7065] leading-relaxed">
               Generate personal invitation links, share via WhatsApp or Email, set expirations, and revoke access anytime.
             </p>
           </div>
@@ -457,24 +418,24 @@ export function SettingsPanel({
             <button
               type="button"
               onClick={onOpenInvitations}
-              className="app-btn-secondary self-start min-h-[40px] px-4 py-2 text-xs font-medium flex items-center gap-2"
+              className="self-start min-h-[40px] px-4 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center gap-2"
             >
               <span>Manage Invitations</span>
-              <ArrowRight className="w-3.5 h-3.5" style={{ color: 'var(--app-primary)' }} />
+              <ArrowRight className="w-3.5 h-3.5 text-[#A98B68]" />
             </button>
           )}
         </div>
 
-        <div className="app-card p-6 flex flex-col justify-between gap-4">
+        <div className="bg-white border border-[#E8DED0] rounded-2xl p-6 flex flex-col justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2" style={{ color: 'var(--app-primary)' }}>
+            <div className="flex items-center gap-2 text-[#A98B68]">
               <UserCog className="w-4 h-4" />
-              <span className="text-xs font-medium">Security &amp; Profile</span>
+              <span className="text-xs font-medium">Security & Profile</span>
             </div>
-            <h2 className="mt-1 font-serif-display text-2xl" style={{ color: 'var(--app-text)' }}>
+            <h2 className="mt-1 font-serif-display text-2xl text-[#51483F]">
               Account Settings
             </h2>
-            <p className="mt-1 text-xs leading-relaxed" style={{ color: 'var(--app-muted)' }}>
+            <p className="mt-1 text-xs text-[#7B7065] leading-relaxed">
               Update your name, email address, or administrator password and inspect your active session status.
             </p>
           </div>
@@ -482,10 +443,10 @@ export function SettingsPanel({
             <button
               type="button"
               onClick={onOpenAccountSettings}
-              className="app-btn-secondary self-start min-h-[40px] px-4 py-2 text-xs font-medium flex items-center gap-2"
+              className="self-start min-h-[40px] px-4 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center gap-2"
             >
               <span>Open Account Settings</span>
-              <ArrowRight className="w-3.5 h-3.5" style={{ color: 'var(--app-primary)' }} />
+              <ArrowRight className="w-3.5 h-3.5 text-[#A98B68]" />
             </button>
           )}
         </div>
