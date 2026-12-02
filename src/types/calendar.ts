@@ -291,7 +291,7 @@ export interface FamilyInvitationRecord {
   expires_at: string | null;
   accepted_at: string | null;
   revoked_at: string | null;
-  max_uses: number;
+  max_uses: number | null;
   use_count: number;
   last_used_at: string | null;
   created_at: string;
@@ -305,6 +305,8 @@ export interface InvitationPreviewResponse {
   baby_name: string;
   calendar_year: number;
   expires_at: string | null;
+  max_uses?: number | null;
+  is_unlimited?: boolean;
 }
 
 export interface CalendarMemberRecord {
@@ -314,6 +316,7 @@ export interface CalendarMemberRecord {
   invitation_id: string | null;
   member_name: string;
   member_email: string;
+  account_name?: string | null;
   role: UserRole;
   can_customize_theme?: boolean;
   access_status: MemberAccessStatus;
