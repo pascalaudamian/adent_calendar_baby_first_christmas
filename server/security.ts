@@ -121,7 +121,7 @@ export function verifyToken(token: string): TokenPayload | null {
 
 export function signMediaUrl(
   dayId: string,
-  variant: 'full' | 'thumb',
+  variant: string,
   storagePath: string,
   scope: 'public' | 'admin',
   ttlSeconds = 900
@@ -129,12 +129,12 @@ export function signMediaUrl(
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const message = `${dayId}:${variant}:${storagePath}:${scope}:${exp}`;
   const sig = crypto.createHmac('sha256', getSigningSecret()).update(message).digest('base64url');
-  return `/api/media/${encodeURIComponent(dayId)}/${variant}?exp=${exp}&scope=${scope}&sig=${sig}`;
+  return `/api/media/${encodeURIComponent(dayId)}/${encodeURIComponent(variant)}?exp=${exp}&scope=${scope}&sig=${sig}`;
 }
 
 export function verifyMediaSignature(
   dayId: string,
-  variant: 'full' | 'thumb',
+  variant: string,
   storagePath: string,
   scope: 'public' | 'admin',
   expStr: string,

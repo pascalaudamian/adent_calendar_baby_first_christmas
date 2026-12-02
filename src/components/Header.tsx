@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Volume2, VolumeX, Menu, X } from 'lucide-react';
 import type { UserRole } from '../types/calendar';
+import { useOverlayBack } from '../lib/overlayHistory';
 
 export type AppRoute =
   | 'home'
@@ -37,6 +38,8 @@ export function Header({
   onLogout,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useOverlayBack('header-mobile-menu', mobileMenuOpen, () => setMobileMenuOpen(false));
 
   const handleNav = (route: AppRoute) => {
     setMobileMenuOpen(false);

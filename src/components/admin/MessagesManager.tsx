@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import type { CalendarDayAdmin } from '../../types/calendar';
 import { updateAdminDay } from '../../lib/api';
@@ -23,6 +23,20 @@ export function MessagesManager({ days, onDayUpdated }: MessagesManagerProps) {
     return initial;
   });
   const [savingDay, setSavingDay] = useState<number | null>(null);
+
+  useEffect(() => {
+    setDrafts((prev) => {
+      const next: Record<number, { title: string; message: string; caption: string }> = {};
+      for (const d of days) {
+        next[d.day_number] = prev[d.day_number] ?? {
+          title: d.photo_title || '',
+          message: d.message || '',
+          caption: d.caption || '',
+        };
+      }
+      return next;
+    });
+  }, [days]);
 
   const handleFieldChange = (
     dayNumber: number,

@@ -6,13 +6,21 @@ import cookieParser from 'cookie-parser';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
 import multer from 'multer';
+import path from 'path';
 import type {
   AccessMode,
   DayStatus,
+  ImageVariantTier,
   PublicCalendarDay,
   PublicCalendarResponse,
   UserProfile,
 } from '../src/types/calendar.ts';
+import {
+  ALLOWED_UPLOAD_EXTENSIONS,
+  ALLOWED_UPLOAD_MIME_SET,
+  getContentTypeFromPath,
+  MAX_IMAGE_FILE_SIZE_BYTES,
+} from './images.ts';
 import { ensureSupabaseSchemaMigrated } from './migrate.ts';
 import {
   checkRateLimit,
@@ -28,20 +36,24 @@ interface AuthenticatedRequest extends Request {
   authUser?: UserProfile;
 }
 
-const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 15 * 1024 * 1024, // 15 MB
+    fileSize: MAX_IMAGE_FILE_SIZE_BYTES, // 20 MB
     files: 1,
   },
   fileFilter: (_req, file, cb) => {
-    if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
-      cb(new Error('Unsupported file format. Please upload JPG, PNG, or WEBP images.'));
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const mime = (file.mimetype || '').toLowerCase();
+    if (ALLOWED_UPLOAD_MIME_SET.has(mime) || ALLOWED_UPLOAD_EXTENSIONS.has(ext)) {
+      cb(null, true);
       return;
     }
-    cb(null, true);
+    cb(
+      new Error(
+        'Unsupported file format. Please upload JPG, PNG, WEBP, HEIC, HEIF, AVIF, GIF, BMP, or TIFF images.'
+      )
+    );
   },
 });
 
@@ -877,6 +889,10 @@ export async function createApiApp(): Promise<Express> {
             is_available: false,
             photo_url: null,
             thumbnail_url: null,
+            image_width: null,
+            image_height: null,
+            is_animated: false,
+            variants: null,
             photo_title: null,
             message: null,
             caption: null,
@@ -892,6 +908,10 @@ export async function createApiApp(): Promise<Express> {
           is_available: true,
           photo_url: day.photo_url,
           thumbnail_url: day.thumbnail_url,
+          image_width: day.image_width ?? null,
+          image_height: day.image_height ?? null,
+          is_animated: Boolean(day.is_animated),
+          variants: day.variants ?? null,
           photo_title: day.photo_title,
           message: day.message,
           caption: day.caption,
@@ -928,7 +948,7 @@ export async function createApiApp(): Promise<Express> {
       const scope = String(req.query.scope || '');
       const sig = String(req.query.sig || '');
 
-      if (variant !== 'full' && variant !== 'thumb') {
+      if (!/^[a-z0-9_.-]+$/i.test(variant)) {
         res.status(400).send('Invalid media variant');
         return;
       }
@@ -943,7 +963,23 @@ export async function createApiApp(): Promise<Express> {
         return;
       }
 
-      const relPath = variant === 'thumb' ? day.thumbnail_path : day.storage_path;
+      let relPath: string | null = null;
+      if (variant === 'thumb') {
+        relPath = day.thumbnail_path;
+      } else if (variant === 'full') {
+        relPath = day.storage_path;
+      } else if (variant === 'original' && scope === 'admin') {
+        relPath = day.original_path || day.storage_path;
+      } else if (variant.includes('.')) {
+        const [tierKey, formatKey] = variant.split('.') as [ImageVariantTier, string];
+        const entry = day.image_variants?.[tierKey];
+        if (entry) {
+          if (formatKey === 'avif') relPath = entry.avif || null;
+          else if (formatKey === 'webp') relPath = entry.webp || null;
+          else if (formatKey === 'fallback') relPath = entry.fallback || null;
+        }
+      }
+
       if (!relPath) {
         res.status(404).send('Image not found');
         return;
@@ -970,8 +1006,11 @@ export async function createApiApp(): Promise<Express> {
         return;
       }
 
-      res.setHeader('Content-Type', 'image/jpeg');
-      res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+      res.setHeader('Content-Type', getContentTypeFromPath(relPath));
+      res.setHeader(
+        'Cache-Control',
+        scope === 'public' ? 'private, max-age=600' : 'private, no-store, max-age=0'
+      );
       res.sendFile(absPath);
     } catch {
       res.status(403).send('Forbidden');

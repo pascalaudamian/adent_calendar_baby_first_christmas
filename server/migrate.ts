@@ -43,13 +43,22 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
       invitations_tbl: string | null;
       members_tbl: string | null;
       activity_tbl: string | null;
+      variants_col: string | null;
     }>(`
       SELECT
         to_regclass('public.calendars')::text AS calendars_tbl,
         to_regclass('public.public_calendar_view')::text AS calendar_view,
         to_regclass('public.family_invitations')::text AS invitations_tbl,
         to_regclass('public.calendar_members')::text AS members_tbl,
-        to_regclass('public.activity_logs')::text AS activity_tbl
+        to_regclass('public.activity_logs')::text AS activity_tbl,
+        (
+          SELECT column_name::text
+          FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name = 'calendar_days'
+            AND column_name = 'image_variants'
+          LIMIT 1
+        ) AS variants_col
     `);
 
     const row = check.rows[0];
@@ -78,6 +87,21 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
         await client.query(sql);
         await client.query(`NOTIFY pgrst, 'reload schema';`);
         console.log('Supabase auth, invitations & RBAC migration (005) applied.');
+      }
+    }
+
+    if (!row?.variants_col) {
+      const m006 = path.resolve(
+        process.cwd(),
+        'supabase',
+        'migrations',
+        '006_responsive_images_and_variants.sql'
+      );
+      if (fs.existsSync(m006)) {
+        const sql = fs.readFileSync(m006, 'utf8');
+        await client.query(sql);
+        await client.query(`NOTIFY pgrst, 'reload schema';`);
+        console.log('Supabase responsive images migration (006) applied.');
       }
     }
   } catch (err) {

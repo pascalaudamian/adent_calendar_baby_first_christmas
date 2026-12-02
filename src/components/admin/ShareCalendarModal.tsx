@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Copy, Check, Mail, MessageCircle, Sparkles, X } from 'lucide-react';
 import { createFamilyInvitation } from '../../lib/api';
+import { useOverlayBack } from '../../lib/overlayHistory';
 import type { FamilyInvitationRecord } from '../../types/calendar';
 import { useToast } from '../ToastContext';
 
@@ -20,6 +21,7 @@ export function ShareCalendarModal({
   onInvitationCreated,
 }: ShareCalendarModalProps) {
   const { notify } = useToast();
+  useOverlayBack('share-calendar-modal', open, onClose);
   const [invitedName, setInvitedName] = useState('');
   const [invitedEmail, setInvitedEmail] = useState('');
   const [expiresInDays, setExpiresInDays] = useState<number>(30);

@@ -24,6 +24,10 @@ import {
 } from './lib/api';
 import { ensureSupabaseClient, getSupabaseClient } from './lib/supabase';
 import { musicBox } from './lib/audio';
+import {
+  OverlayHistoryProvider,
+  useOverlayHistoryNavigation,
+} from './lib/overlayHistory';
 import { ToastProvider, useToast } from './components/ToastContext';
 import { Snowfall } from './components/Snowfall';
 import { Header, type AppRoute } from './components/Header';
@@ -121,6 +125,7 @@ function buildPathForRoute(route: AppRoute, adminTab: AdminTab = 'overview'): st
 
 function AppContent() {
   const { notify, confirm } = useToast();
+  const { pushRouteHistory, setRoutePopStateHandler } = useOverlayHistoryNavigation();
 
   const initialLoc = useMemo(() => parseRoute(window.location.pathname), []);
   const [route, setRoute] = useState<AppRoute>(initialLoc.route);
@@ -147,6 +152,7 @@ function AppContent() {
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [adminError, setAdminError] = useState<string | null>(null);
   const [intendedAdminTab, setIntendedAdminTab] = useState<AdminTab>(initialLoc.adminTab);
   const [adminMobileOpen, setAdminMobileOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
@@ -165,33 +171,30 @@ function AppContent() {
         setEditingDay(null);
       }
       const targetPath = buildPathForRoute(nextRoute, nextAdminTab);
-      if (window.location.pathname !== targetPath) {
-        window.history.pushState({}, '', targetPath);
-      }
+      pushRouteHistory(targetPath);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    []
+    [pushRouteHistory]
   );
 
-  const selectAdminTab = useCallback((tab: AdminTab) => {
-    setEditingDay(null);
-    setAdminTab(tab);
-    const targetPath = buildPathForRoute('admin', tab);
-    if (window.location.pathname !== targetPath) {
-      window.history.pushState({}, '', targetPath);
-    }
-  }, []);
+  const selectAdminTab = useCallback(
+    (tab: AdminTab) => {
+      setEditingDay(null);
+      setAdminTab(tab);
+      const targetPath = buildPathForRoute('admin', tab);
+      pushRouteHistory(targetPath);
+    },
+    [pushRouteHistory]
+  );
 
   useEffect(() => {
-    const onPopState = () => {
+    setRoutePopStateHandler(() => {
       const parsed = parseRoute(window.location.pathname);
       setRoute(parsed.route);
       setAdminTab(parsed.adminTab);
       setInviteToken(parsed.inviteToken);
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+    });
+  }, [setRoutePopStateHandler]);
 
   const loadPublic = useCallback(async () => {
     setPublicLoading(true);
@@ -207,6 +210,7 @@ function AppContent() {
   }, []);
 
   const loadAdminOverview = useCallback(async () => {
+    setAdminError(null);
     try {
       const overview = await fetchAdminOverview();
       setAdminStats(overview.stats);
@@ -215,7 +219,9 @@ function AppContent() {
       setAdminActivity(overview.recentActivity || []);
       setAdminServerToday(overview.serverToday);
     } catch (err) {
-      notify((err as Error).message, 'error');
+      const message = (err as Error).message || 'Unable to load Parent Studio workspace.';
+      setAdminError(message);
+      notify(message, 'error');
     }
   }, [notify]);
 
@@ -783,6 +789,29 @@ function AppContent() {
                 }}
                 onLogout={handleLogout}
               />
+            ) : adminError && !adminStats ? (
+              <div className="max-w-lg mx-auto my-12 bg-white border border-[#E8DED0] rounded-3xl p-8 text-center">
+                <h2 className="font-serif-display text-2xl text-[#51483F]">
+                  Unable to Load Workspace
+                </h2>
+                <p className="mt-2 text-sm text-[#7B7065] leading-relaxed">{adminError}</p>
+                <div className="mt-6 flex flex-wrap justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void loadAdminOverview()}
+                    className="min-h-[44px] px-5 py-2 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-sm font-medium transition-colors"
+                  >
+                    Retry Loading
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('calendar')}
+                    className="min-h-[44px] px-5 py-2 rounded-xl border border-[#E8DED0] text-sm font-medium text-[#51483F] hover:bg-[#FAF8F3] transition-colors"
+                  >
+                    Open Calendar
+                  </button>
+                </div>
+              </div>
             ) : (
               <div className="py-12 text-center text-sm text-[#7B7065]">
                 Loading workspace...
@@ -960,8 +989,10 @@ function AppContent() {
 
 export default function App() {
   return (
-    <ToastProvider>
-      <AppContent />
-    </ToastProvider>
+    <OverlayHistoryProvider>
+      <ToastProvider>
+        <AppContent />
+      </ToastProvider>
+    </OverlayHistoryProvider>
   );
 }

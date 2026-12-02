@@ -1,7 +1,6 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import sharp from 'sharp';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
   AccessMode,
@@ -12,11 +11,20 @@ import type {
   DashboardStats,
   DayStatus,
   FamilyInvitationRecord,
+  ImageVariantTier,
   InvitationPreviewResponse,
   InvitationStatus,
+  SignedImageVariantsMap,
+  StoredImageVariantsMap,
   UserProfile,
   UserRole,
 } from '../src/types/calendar.ts';
+import {
+  getContentTypeFromPath,
+  MAX_IMAGE_FILE_SIZE_BYTES,
+  processUploadedImage,
+  SUPPORTED_IMAGE_MIME_TYPES,
+} from './images.ts';
 import { hashSecret, sha256Hex, signMediaUrl, verifySecret } from './security.ts';
 import { computeScheduledDate, isDateUnlocked, normalizeTimezone } from './timezone.ts';
 
@@ -88,15 +96,22 @@ function getSupabaseAdminClient(): SupabaseClient | null {
   });
 }
 
+const ensuredBuckets = new Set<string>();
+
 async function ensurePrivateStorageBucket(sb: SupabaseClient, bucket: string): Promise<void> {
+  if (ensuredBuckets.has(bucket)) return;
   const { data } = await sb.storage.getBucket(bucket);
+  const bucketConfig = {
+    public: false,
+    fileSizeLimit: MAX_IMAGE_FILE_SIZE_BYTES,
+    allowedMimeTypes: [...SUPPORTED_IMAGE_MIME_TYPES],
+  };
   if (!data) {
-    await sb.storage.createBucket(bucket, {
-      public: false,
-      fileSizeLimit: 15728640,
-      allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
-    });
+    await sb.storage.createBucket(bucket, bucketConfig);
+  } else {
+    await sb.storage.updateBucket(bucket, bucketConfig).catch(() => {});
   }
+  ensuredBuckets.add(bucket);
 }
 
 export function isSupabaseBackendConfigured(): boolean {
@@ -118,6 +133,18 @@ function isMissingColumnError(err: { message?: string; code?: string } | null | 
   if (!err) return false;
   const msg = (err.message || '').toLowerCase();
   return err.code === '42703' || err.code === 'PGRST204' || msg.includes(col.toLowerCase());
+}
+
+function isMissingTableError(err: { message?: string; code?: string } | null | undefined): boolean {
+  if (!err) return false;
+  const msg = (err.message || '').toLowerCase();
+  return (
+    err.code === '42P01' ||
+    err.code === 'PGRST205' ||
+    msg.includes('schema cache') ||
+    msg.includes('could not find the table') ||
+    msg.includes('does not exist')
+  );
 }
 
 async function fetchProfileRowById(
@@ -310,25 +337,70 @@ export function resolveSafeUploadPath(storagePath: string): string {
   return resolved;
 }
 
-async function processImageBuffers(rawBuffer: Buffer): Promise<{
-  fullBuffer: Buffer;
-  thumbBuffer: Buffer;
-  fileHash: string;
-}> {
-  const fileHash = sha256Hex(rawBuffer);
-  const fullBuffer = await sharp(rawBuffer)
-    .rotate()
-    .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
-    .jpeg({ quality: 86, mozjpeg: true })
-    .toBuffer();
+function collectDayVariantPaths(day: CalendarDayAdmin): string[] {
+  const paths: string[] = [];
+  if (day.storage_path) paths.push(day.storage_path);
+  if (day.thumbnail_path) paths.push(day.thumbnail_path);
+  if (day.original_path) paths.push(day.original_path);
+  if (day.image_variants) {
+    for (const entry of Object.values(day.image_variants)) {
+      if (!entry) continue;
+      if (entry.avif) paths.push(entry.avif);
+      if (entry.webp) paths.push(entry.webp);
+      if (entry.fallback) paths.push(entry.fallback);
+    }
+  }
+  return Array.from(new Set(paths));
+}
 
-  const thumbBuffer = await sharp(rawBuffer)
-    .rotate()
-    .resize({ width: 520, height: 520, fit: 'inside', withoutEnlargement: true })
-    .jpeg({ quality: 80, mozjpeg: true })
-    .toBuffer();
+function collectDisplayPaths(day: CalendarDayAdmin): string[] {
+  const paths: string[] = [];
+  if (day.storage_path) paths.push(day.storage_path);
+  if (day.thumbnail_path) paths.push(day.thumbnail_path);
+  if (day.image_variants) {
+    for (const entry of Object.values(day.image_variants)) {
+      if (!entry) continue;
+      if (entry.avif) paths.push(entry.avif);
+      if (entry.webp) paths.push(entry.webp);
+      if (entry.fallback) paths.push(entry.fallback);
+    }
+  }
+  return paths;
+}
 
-  return { fullBuffer, thumbBuffer, fileHash };
+function buildLocalSignedDayUrls(
+  day: CalendarDayAdmin,
+  scope: 'public' | 'admin'
+): {
+  photo_url: string | null;
+  thumbnail_url: string | null;
+  variants: SignedImageVariantsMap | null;
+} {
+  let variants: SignedImageVariantsMap | null = null;
+  if (day.image_variants && Object.keys(day.image_variants).length > 0) {
+    variants = {};
+    for (const [tierKey, entry] of Object.entries(day.image_variants) as Array<
+      [ImageVariantTier, NonNullable<StoredImageVariantsMap[ImageVariantTier]>]
+    >) {
+      if (!entry) continue;
+      variants[tierKey] = {
+        width: entry.width,
+        height: entry.height,
+        avif_url: entry.avif ? signMediaUrl(day.id, `${tierKey}.avif`, entry.avif, scope) : null,
+        webp_url: entry.webp ? signMediaUrl(day.id, `${tierKey}.webp`, entry.webp, scope) : null,
+        fallback_url: signMediaUrl(day.id, `${tierKey}.fallback`, entry.fallback, scope),
+        fallback_mime: entry.fallback_mime,
+      };
+    }
+  }
+
+  return {
+    photo_url: day.storage_path ? signMediaUrl(day.id, 'full', day.storage_path, scope) : null,
+    thumbnail_url: day.thumbnail_path
+      ? signMediaUrl(day.id, 'thumb', day.thumbnail_path, scope)
+      : null,
+    variants,
+  };
 }
 
 export class CalendarRepository {
@@ -902,7 +974,7 @@ export class CalendarRepository {
   async hasActiveMemberAccess(calendarId: string, userId: string): Promise<boolean> {
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const { data: member } = await sb
+      const { data: member, error: memErr } = await sb
         .from('calendar_members')
         .select('id, access_status, revoked_at, invitation_id')
         .eq('calendar_id', calendarId)
@@ -911,15 +983,21 @@ export class CalendarRepository {
         .is('revoked_at', null)
         .limit(1)
         .maybeSingle();
+      if (memErr) {
+        if (isMissingTableError(memErr)) return false;
+        throw new Error(memErr.message);
+      }
       if (!member) return false;
       if (member.invitation_id) {
-        const { data: inv } = await sb
+        const { data: inv, error: invErr } = await sb
           .from('family_invitations')
           .select('revoked_at, status, expires_at')
           .eq('id', member.invitation_id)
           .maybeSingle();
-        if (inv && (inv.revoked_at || inv.status === 'revoked')) return false;
-        if (inv?.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) return false;
+        if (!invErr && inv) {
+          if (inv.revoked_at || inv.status === 'revoked') return false;
+          if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) return false;
+        }
       }
       return true;
     }
@@ -1363,30 +1441,76 @@ export class CalendarRepository {
   // ---------------------------------------------------------------------------
   // Signed Media URLs & Admin Day Operations
   // ---------------------------------------------------------------------------
+  private async batchSignSupabaseDays(
+    sb: SupabaseClient,
+    days: CalendarDayAdmin[]
+  ): Promise<CalendarDayAdmin[]> {
+    const allPaths = Array.from(new Set(days.flatMap((d) => collectDisplayPaths(d))));
+    const urlMap = new Map<string, string>();
+    const bucket = getStorageBucketName();
+
+    if (allPaths.length > 0) {
+      const CHUNK_SIZE = 200;
+      for (let i = 0; i < allPaths.length; i += CHUNK_SIZE) {
+        const chunk = allPaths.slice(i, i + CHUNK_SIZE);
+        const { data } = await sb.storage.from(bucket).createSignedUrls(chunk, 900);
+        for (const item of data || []) {
+          if (item.path && item.signedUrl) {
+            urlMap.set(item.path, item.signedUrl);
+          }
+        }
+      }
+    }
+
+    return days.map((day) => {
+      let variants: SignedImageVariantsMap | null = null;
+      if (day.image_variants && Object.keys(day.image_variants).length > 0) {
+        variants = {};
+        for (const [tierKey, entry] of Object.entries(day.image_variants) as Array<
+          [ImageVariantTier, NonNullable<StoredImageVariantsMap[ImageVariantTier]>]
+        >) {
+          if (!entry) continue;
+          const fallbackUrl = urlMap.get(entry.fallback) || '';
+          if (!fallbackUrl) continue;
+          variants[tierKey] = {
+            width: entry.width,
+            height: entry.height,
+            avif_url: entry.avif ? urlMap.get(entry.avif) || null : null,
+            webp_url: entry.webp ? urlMap.get(entry.webp) || null : null,
+            fallback_url: fallbackUrl,
+            fallback_mime: entry.fallback_mime,
+          };
+        }
+      }
+
+      return {
+        ...day,
+        photo_url: day.storage_path ? urlMap.get(day.storage_path) || null : null,
+        thumbnail_url: day.thumbnail_path ? urlMap.get(day.thumbnail_path) || null : null,
+        variants,
+      };
+    });
+  }
+
   async getSignedUrlForDay(
     day: CalendarDayAdmin,
     scope: 'public' | 'admin'
-  ): Promise<{ photo_url: string | null; thumbnail_url: string | null }> {
+  ): Promise<{
+    photo_url: string | null;
+    thumbnail_url: string | null;
+    variants: SignedImageVariantsMap | null;
+  }> {
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const bucket = getStorageBucketName();
-      let photo_url: string | null = null;
-      let thumbnail_url: string | null = null;
-      if (day.storage_path) {
-        const { data } = await sb.storage.from(bucket).createSignedUrl(day.storage_path, 900);
-        photo_url = data?.signedUrl || null;
-      }
-      if (day.thumbnail_path) {
-        const { data } = await sb.storage.from(bucket).createSignedUrl(day.thumbnail_path, 900);
-        thumbnail_url = data?.signedUrl || null;
-      }
-      return { photo_url, thumbnail_url };
+      const [signed] = await this.batchSignSupabaseDays(sb, [day]);
+      return {
+        photo_url: signed?.photo_url || null,
+        thumbnail_url: signed?.thumbnail_url || null,
+        variants: signed?.variants || null,
+      };
     }
 
-    return {
-      photo_url: day.storage_path ? signMediaUrl(day.id, 'full', day.storage_path, scope) : null,
-      thumbnail_url: day.thumbnail_path ? signMediaUrl(day.id, 'thumb', day.thumbnail_path, scope) : null,
-    };
+    return buildLocalSignedDayUrls(day, scope);
   }
 
   async getAdminDays(): Promise<CalendarDayAdmin[]> {
@@ -1400,22 +1524,15 @@ export class CalendarRepository {
         .order('day_number', { ascending: true });
       if (error) throw new Error(error.message);
       const rows = (data || []) as CalendarDayAdmin[];
-      return Promise.all(
-        rows.map(async (row) => {
-          const urls = await this.getSignedUrlForDay(row, 'admin');
-          return { ...row, ...urls };
-        })
-      );
+      return this.batchSignSupabaseDays(sb, rows);
     }
 
     const db = readLocalDb();
     const sorted = [...db.days].sort((a, b) => a.day_number - b.day_number);
-    return Promise.all(
-      sorted.map(async (row) => {
-        const urls = await this.getSignedUrlForDay(row, 'admin');
-        return { ...row, ...urls };
-      })
-    );
+    return sorted.map((row) => ({
+      ...row,
+      ...buildLocalSignedDayUrls(row, 'admin'),
+    }));
   }
 
   async getAdminDayById(dayId: string): Promise<CalendarDayAdmin | null> {
@@ -1556,84 +1673,181 @@ export class CalendarRepository {
     },
     actorUserId?: string
   ): Promise<{ day: CalendarDayAdmin; duplicateOfDay: number | null }> {
-    const { fullBuffer, thumbBuffer, fileHash } = await processImageBuffers(rawBuffer);
+    const processed = await processUploadedImage(rawBuffer);
     const now = new Date().toISOString();
-    const uniqueSuffix = crypto.randomBytes(6).toString('hex');
-    const fullStoragePath = `day-${String(dayNumber).padStart(2, '0')}/${Date.now()}-${uniqueSuffix}-full.jpg`;
-    const thumbStoragePath = `day-${String(dayNumber).padStart(2, '0')}/${Date.now()}-${uniqueSuffix}-thumb.jpg`;
+    const uniquePrefix = `day-${String(dayNumber).padStart(2, '0')}/${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+    const originalStoragePath = `${uniquePrefix}-original.${processed.originalExt}`;
+
+    const variantUploads: Array<{ path: string; buffer: Buffer; contentType: string }> = [
+      {
+        path: originalStoragePath,
+        buffer: processed.originalBuffer,
+        contentType: processed.originalMime,
+      },
+    ];
+
+    const imageVariants: StoredImageVariantsMap = {};
+    for (const v of processed.variants) {
+      const entry: NonNullable<StoredImageVariantsMap[ImageVariantTier]> = {
+        width: v.width,
+        height: v.height,
+        fallback: `${uniquePrefix}-${v.tier}.${v.fallbackExt}`,
+        fallback_mime: v.fallbackMime,
+      };
+      variantUploads.push({
+        path: entry.fallback,
+        buffer: v.fallback,
+        contentType: v.fallbackMime,
+      });
+
+      if (v.avif) {
+        entry.avif = `${uniquePrefix}-${v.tier}.avif`;
+        variantUploads.push({
+          path: entry.avif,
+          buffer: v.avif,
+          contentType: 'image/avif',
+        });
+      }
+      if (v.webp) {
+        entry.webp = `${uniquePrefix}-${v.tier}.webp`;
+        variantUploads.push({
+          path: entry.webp,
+          buffer: v.webp,
+          contentType: 'image/webp',
+        });
+      }
+      imageVariants[v.tier] = entry;
+    }
+
+    const thumbVariant = imageVariants.thumb_320 || imageVariants.small_640 || Object.values(imageVariants)[0];
+    const fullVariant =
+      imageVariants.desktop_1920 ||
+      imageVariants.tablet_1440 ||
+      imageVariants.mobile_1080 ||
+      imageVariants.small_640 ||
+      thumbVariant;
+
+    const fullStoragePath = fullVariant?.fallback || originalStoragePath;
+    const thumbStoragePath = thumbVariant?.fallback || fullStoragePath;
 
     const sb = getSupabaseAdminClient();
     if (sb) {
       const cal = await this.ensureSupabaseCalendarSeeded(sb);
-      const { data: allDays } = await sb
+      const { data: allDays, error: daysErr } = await sb
         .from('calendar_days')
-        .select('day_number, file_hash, id, storage_path, thumbnail_path, status, published_at')
+        .select('*')
         .eq('calendar_id', cal.id);
+      if (daysErr) throw new Error(daysErr.message);
 
       const dup = (allDays || []).find(
-        (d) => d.file_hash === fileHash && d.day_number !== dayNumber
+        (d) => d.file_hash === processed.fileHash && d.day_number !== dayNumber
       );
       if (dup && !metadata?.allowDuplicate) {
         throw new Error(`DUPLICATE_PHOTO:This photo is already assigned to Day ${dup.day_number}`);
       }
 
-      const target = (allDays || []).find((d) => d.day_number === dayNumber);
+      const target = (allDays || []).find((d) => d.day_number === dayNumber) as
+        | CalendarDayAdmin
+        | undefined;
       if (!target) throw new Error('Calendar day not found');
 
       const bucket = getStorageBucketName();
       await ensurePrivateStorageBucket(sb, bucket);
-      const { error: up1 } = await sb.storage.from(bucket).upload(fullStoragePath, fullBuffer, {
-        contentType: 'image/jpeg',
-        upsert: false,
-      });
-      if (up1) throw new Error(up1.message);
 
-      const { error: up2 } = await sb.storage.from(bucket).upload(thumbStoragePath, thumbBuffer, {
-        contentType: 'image/jpeg',
-        upsert: false,
-      });
-      if (up2) throw new Error(up2.message);
+      await Promise.all(
+        variantUploads.map(async (item) => {
+          const { error: upErr } = await sb.storage.from(bucket).upload(item.path, item.buffer, {
+            contentType: item.contentType,
+            upsert: false,
+          });
+          if (upErr) throw new Error(upErr.message);
+        })
+      );
 
-      const toRemove = [target.storage_path, target.thumbnail_path].filter(Boolean) as string[];
+      const toRemove = collectDayVariantPaths(target);
       if (toRemove.length > 0) {
-        await sb.storage.from(bucket).remove(toRemove);
+        await sb.storage.from(bucket).remove(toRemove).catch(() => {});
       }
 
       const nextStatus: DayStatus =
         metadata?.status || (target.status === 'empty' ? 'draft' : (target.status as DayStatus));
-      const updatePayload: Record<string, unknown> = {
+      const basePayload: Record<string, unknown> = {
         storage_path: fullStoragePath,
         thumbnail_path: thumbStoragePath,
-        file_hash: fileHash,
+        file_hash: processed.fileHash,
         status: nextStatus,
         published_at: nextStatus === 'published' ? target.published_at || now : target.published_at,
       };
-      if (metadata?.photo_title !== undefined) updatePayload.photo_title = metadata.photo_title;
-      if (metadata?.message !== undefined) updatePayload.message = metadata.message;
-      if (metadata?.caption !== undefined) updatePayload.caption = metadata.caption;
+      if (metadata?.photo_title !== undefined) basePayload.photo_title = metadata.photo_title;
+      if (metadata?.message !== undefined) basePayload.message = metadata.message;
+      if (metadata?.caption !== undefined) basePayload.caption = metadata.caption;
 
-      const { data: updated, error } = await sb
+      const extendedPayload: Record<string, unknown> = {
+        ...basePayload,
+        original_path: originalStoragePath,
+        original_mime: processed.originalMime,
+        image_width: processed.width,
+        image_height: processed.height,
+        is_animated: processed.isAnimated,
+        image_variants: imageVariants,
+      };
+
+      let updated: CalendarDayAdmin | null = null;
+      const attempt1 = await sb
         .from('calendar_days')
-        .update(updatePayload)
+        .update(extendedPayload)
         .eq('id', target.id)
         .select('*')
         .single();
-      if (error || !updated) throw new Error(error?.message || 'Failed to save photo record');
+
+      if (!attempt1.error && attempt1.data) {
+        updated = attempt1.data as CalendarDayAdmin;
+      } else if (
+        isMissingColumnError(attempt1.error, 'image_variants') ||
+        isMissingColumnError(attempt1.error, 'original_path')
+      ) {
+        // Graceful fallback if Migration 006 has not been applied yet on remote DB
+        const attempt2 = await sb
+          .from('calendar_days')
+          .update(basePayload)
+          .eq('id', target.id)
+          .select('*')
+          .single();
+        if (attempt2.error || !attempt2.data) {
+          throw new Error(attempt2.error?.message || 'Failed to save photo record');
+        }
+        updated = {
+          ...(attempt2.data as CalendarDayAdmin),
+          original_path: originalStoragePath,
+          original_mime: processed.originalMime,
+          image_width: processed.width,
+          image_height: processed.height,
+          is_animated: processed.isAnimated,
+          image_variants: imageVariants,
+        };
+      } else {
+        throw new Error(attempt1.error?.message || 'Failed to save photo record');
+      }
 
       await this.logActivity(cal.id, actorUserId || null, 'photo_uploaded', {
         dayNumber,
         status: nextStatus,
+        format: processed.detectedFormat,
+        width: processed.width,
+        height: processed.height,
       });
 
-      const urls = await this.getSignedUrlForDay(updated as CalendarDayAdmin, 'admin');
+      const urls = await this.getSignedUrlForDay(updated, 'admin');
       return {
-        day: { ...(updated as CalendarDayAdmin), ...urls },
+        day: { ...updated, ...urls },
         duplicateOfDay: dup ? dup.day_number : null,
       };
     }
 
     const db = readLocalDb();
-    const dup = db.days.find((d) => d.file_hash === fileHash && d.day_number !== dayNumber);
+    const dup = db.days.find(
+      (d) => d.file_hash === processed.fileHash && d.day_number !== dayNumber
+    );
     if (dup && !metadata?.allowDuplicate) {
       throw new Error(`DUPLICATE_PHOTO:This photo is already assigned to Day ${dup.day_number}`);
     }
@@ -1641,26 +1855,30 @@ export class CalendarRepository {
     const day = db.days.find((d) => d.day_number === dayNumber);
     if (!day) throw new Error('Calendar day not found');
 
-    const fullAbs = resolveSafeUploadPath(fullStoragePath);
-    const thumbAbs = resolveSafeUploadPath(thumbStoragePath);
-    fs.mkdirSync(path.dirname(fullAbs), { recursive: true });
-    fs.writeFileSync(fullAbs, fullBuffer);
-    fs.writeFileSync(thumbAbs, thumbBuffer);
+    for (const item of variantUploads) {
+      const abs = resolveSafeUploadPath(item.path);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, item.buffer);
+    }
 
-    for (const oldPath of [day.storage_path, day.thumbnail_path]) {
-      if (oldPath) {
-        try {
-          const oldAbs = resolveSafeUploadPath(oldPath);
-          if (fs.existsSync(oldAbs)) fs.unlinkSync(oldAbs);
-        } catch {
-          // ignore
-        }
+    for (const oldPath of collectDayVariantPaths(day)) {
+      try {
+        const oldAbs = resolveSafeUploadPath(oldPath);
+        if (fs.existsSync(oldAbs)) fs.unlinkSync(oldAbs);
+      } catch {
+        // ignore
       }
     }
 
     day.storage_path = fullStoragePath;
     day.thumbnail_path = thumbStoragePath;
-    day.file_hash = fileHash;
+    day.original_path = originalStoragePath;
+    day.original_mime = processed.originalMime;
+    day.image_width = processed.width;
+    day.image_height = processed.height;
+    day.is_animated = processed.isAnimated;
+    day.image_variants = imageVariants;
+    day.file_hash = processed.fileHash;
     if (metadata?.photo_title !== undefined) day.photo_title = metadata.photo_title;
     if (metadata?.message !== undefined) day.message = metadata.message;
     if (metadata?.caption !== undefined) day.caption = metadata.caption;
@@ -1678,14 +1896,14 @@ export class CalendarRepository {
         user_id: actorUserId || null,
         calendar_id: db.calendar.id,
         action: 'photo_uploaded',
-        details: { dayNumber, status: nextStatus },
+        details: { dayNumber, status: nextStatus, format: processed.detectedFormat },
         created_at: now,
       },
       ...(db.activityLogs || []),
     ].slice(0, 100);
     writeLocalDb(db);
 
-    const urls = await this.getSignedUrlForDay(day, 'admin');
+    const urls = buildLocalSignedDayUrls(day, 'admin');
     return { day: { ...day, ...urls }, duplicateOfDay: dup ? dup.day_number : null };
   }
 
@@ -1703,48 +1921,85 @@ export class CalendarRepository {
         .single();
       if (!day) throw new Error('Calendar day not found');
 
-      const toRemove = [day.storage_path, day.thumbnail_path].filter(Boolean) as string[];
+      const toRemove = collectDayVariantPaths(day as CalendarDayAdmin);
       if (toRemove.length > 0) {
-        await sb.storage.from(getStorageBucketName()).remove(toRemove);
+        await sb.storage.from(getStorageBucketName()).remove(toRemove).catch(() => {});
       }
 
       const nextStatus: DayStatus = day.message?.trim() ? 'draft' : 'empty';
-      const { data: updated, error } = await sb
+      const baseReset = {
+        storage_path: null,
+        thumbnail_path: null,
+        file_hash: null,
+        status: nextStatus,
+      };
+      const extendedReset = {
+        ...baseReset,
+        original_path: null,
+        original_mime: null,
+        image_width: null,
+        image_height: null,
+        is_animated: false,
+        image_variants: null,
+      };
+
+      let updated: CalendarDayAdmin | null = null;
+      const attempt1 = await sb
         .from('calendar_days')
-        .update({
-          storage_path: null,
-          thumbnail_path: null,
-          file_hash: null,
-          status: nextStatus,
-        })
+        .update(extendedReset)
         .eq('id', day.id)
         .select('*')
         .single();
-      if (error || !updated) throw new Error(error?.message || 'Failed to delete photo');
+
+      if (!attempt1.error && attempt1.data) {
+        updated = attempt1.data as CalendarDayAdmin;
+      } else if (
+        isMissingColumnError(attempt1.error, 'image_variants') ||
+        isMissingColumnError(attempt1.error, 'original_path')
+      ) {
+        const attempt2 = await sb
+          .from('calendar_days')
+          .update(baseReset)
+          .eq('id', day.id)
+          .select('*')
+          .single();
+        if (attempt2.error || !attempt2.data) {
+          throw new Error(attempt2.error?.message || 'Failed to delete photo');
+        }
+        updated = attempt2.data as CalendarDayAdmin;
+      } else {
+        throw new Error(attempt1.error?.message || 'Failed to delete photo');
+      }
+
       await this.logActivity(cal.id, actorUserId || null, 'photo_deleted', { dayNumber });
-      return { ...(updated as CalendarDayAdmin), photo_url: null, thumbnail_url: null };
+      return { ...updated, photo_url: null, thumbnail_url: null, variants: null };
     }
 
     const db = readLocalDb();
     const day = db.days.find((d) => d.day_number === dayNumber);
     if (!day) throw new Error('Calendar day not found');
 
-    for (const oldPath of [day.storage_path, day.thumbnail_path]) {
-      if (oldPath) {
-        try {
-          const oldAbs = resolveSafeUploadPath(oldPath);
-          if (fs.existsSync(oldAbs)) fs.unlinkSync(oldAbs);
-        } catch {
-          // ignore
-        }
+    for (const oldPath of collectDayVariantPaths(day)) {
+      try {
+        const oldAbs = resolveSafeUploadPath(oldPath);
+        if (fs.existsSync(oldAbs)) fs.unlinkSync(oldAbs);
+      } catch {
+        // ignore
       }
     }
 
     day.storage_path = null;
     day.thumbnail_path = null;
+    day.original_path = null;
+    day.original_mime = null;
+    day.image_width = null;
+    day.image_height = null;
+    day.is_animated = false;
+    day.image_variants = null;
     day.file_hash = null;
     day.photo_url = null;
     day.thumbnail_url = null;
+    day.variants = null;
     day.status = day.message.trim() ? 'draft' : 'empty';
     day.updated_at = now;
     writeLocalDb(db);
@@ -1921,7 +2176,12 @@ export class CalendarRepository {
         )
         .eq('calendar_id', cal.id)
         .order('created_at', { ascending: false });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (isMissingTableError(error)) {
+          return [];
+        }
+        throw new Error(error.message);
+      }
       return ((data || []) as FamilyInvitationRecord[]).map((row) => ({
         ...row,
         status: computeEffectiveInvitationStatus(row),
@@ -2132,7 +2392,12 @@ export class CalendarRepository {
           .select('id, token_prefix, status, revoked_at, expires_at, use_count, max_uses')
           .eq('calendar_id', cal.id),
       ]);
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (isMissingTableError(error)) {
+          return [];
+        }
+        throw new Error(error.message);
+      }
       const invMap = new Map((invs || []).map((i) => [i.id, i]));
       return ((members || []) as CalendarMemberRecord[]).map((m) => {
         const inv = m.invitation_id ? invMap.get(m.invitation_id) : null;
@@ -2273,12 +2538,15 @@ export class CalendarRepository {
     const sb = getSupabaseAdminClient();
     const safeUserId = userId && userId !== 'env-admin' ? userId : null;
     if (sb) {
-      await sb.from('activity_logs').insert({
-        calendar_id: calendarId,
-        user_id: safeUserId,
-        action,
-        details,
-      });
+      await sb
+        .from('activity_logs')
+        .insert({
+          calendar_id: calendarId,
+          user_id: safeUserId,
+          action,
+          details,
+        })
+        .then(() => {});
       return;
     }
     const db = readLocalDb();
@@ -2300,12 +2568,13 @@ export class CalendarRepository {
     const sb = getSupabaseAdminClient();
     if (sb) {
       const cal = await this.ensureSupabaseCalendarSeeded(sb);
-      const { data } = await sb
+      const { data, error } = await sb
         .from('activity_logs')
         .select('*')
         .eq('calendar_id', cal.id)
         .order('created_at', { ascending: false })
         .limit(limit);
+      if (error && isMissingTableError(error)) return [];
       return (data || []) as ActivityLogRecord[];
     }
     const db = readLocalDb();
@@ -2316,24 +2585,51 @@ export class CalendarRepository {
   // Public / Family Days with Strict Date & Status Enforcement
   // ---------------------------------------------------------------------------
   async getPublicDaysWithSignedUrls(calendar: CalendarSettings): Promise<CalendarDayAdmin[]> {
-    const days = await this.getAdminDays();
-    return Promise.all(
-      days.map(async (day) => {
-        const unlocked = isDateUnlocked(day.scheduled_date, calendar.timezone);
-        const isEligible =
-          unlocked && (day.status === 'published' || day.status === 'scheduled');
-        if (!isEligible) {
-          return {
-            ...day,
-            photo_url: null,
-            thumbnail_url: null,
-          };
-        }
-        const urls = await this.getSignedUrlForDay(day, 'public');
-        return { ...day, ...urls };
-      })
-    );
+    const sb = getSupabaseAdminClient();
+    let rawDays: CalendarDayAdmin[];
+    if (sb) {
+      const { data, error } = await sb
+        .from('calendar_days')
+        .select('*')
+        .eq('calendar_id', calendar.id)
+        .order('day_number', { ascending: true });
+      if (error) throw new Error(error.message);
+      rawDays = (data || []) as CalendarDayAdmin[];
+    } else {
+      const db = readLocalDb();
+      rawDays = [...db.days].sort((a, b) => a.day_number - b.day_number);
+    }
+
+    const eligible = rawDays.filter((day) => {
+      const unlocked = isDateUnlocked(day.scheduled_date, calendar.timezone);
+      return unlocked && (day.status === 'published' || day.status === 'scheduled');
+    });
+
+    const signedMap = new Map<number, CalendarDayAdmin>();
+    if (eligible.length > 0) {
+      const signedList = sb
+        ? await this.batchSignSupabaseDays(sb, eligible)
+        : eligible.map((d) => ({ ...d, ...buildLocalSignedDayUrls(d, 'public') }));
+      for (const s of signedList) {
+        signedMap.set(s.day_number, s);
+      }
+    }
+
+    return rawDays.map((day) => {
+      const signed = signedMap.get(day.day_number);
+      if (!signed) {
+        return {
+          ...day,
+          photo_url: null,
+          thumbnail_url: null,
+          variants: null,
+        };
+      }
+      return signed;
+    });
   }
 }
+
+export { getContentTypeFromPath };
 
 export const repository = new CalendarRepository();

@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { useOverlayBack } from '../lib/overlayHistory';
 
 type ToastTone = 'success' | 'error' | 'info';
 
@@ -45,12 +46,17 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const handleConfirmChoice = (accepted: boolean) => {
-    if (confirmState) {
-      confirmState.resolve(accepted);
-      setConfirmState(null);
-    }
-  };
+  const handleConfirmChoice = useCallback(
+    (accepted: boolean) => {
+      if (confirmState) {
+        confirmState.resolve(accepted);
+        setConfirmState(null);
+      }
+    },
+    [confirmState]
+  );
+
+  useOverlayBack('confirm-dialog', Boolean(confirmState), () => handleConfirmChoice(false));
 
   return (
     <ToastContext.Provider value={{ notify, confirm }}>
@@ -58,7 +64,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
       {/* Toast Stack */}
       <div
-        className="fixed bottom-4 inset-x-4 sm:inset-x-auto sm:bottom-5 sm:right-5 z-50 flex flex-col gap-2.5 sm:max-w-sm sm:w-full pointer-events-none pb-safe sm:pb-0"
+        className="fixed bottom-4 inset-x-4 sm:inset-x-auto sm:bottom-5 sm:right-5 z-[80] flex flex-col gap-2.5 sm:max-w-sm sm:w-full pointer-events-none pb-safe sm:pb-0"
         aria-live="polite"
       >
         {toasts.map((toast) => (
@@ -97,12 +103,16 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {/* Confirmation Dialog */}
       {confirmState && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#51483F]/40 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#51483F]/40 backdrop-blur-xs p-4"
+          onClick={() => handleConfirmChoice(false)}
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-dialog-title"
         >
-          <div className="bg-white border border-[#E8DED0] rounded-2xl max-w-md w-full p-6 shadow-xl">
+          <div
+            className="bg-white border border-[#E8DED0] rounded-2xl max-w-md w-full p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3
               id="confirm-dialog-title"
               className="font-serif-display text-2xl font-medium text-[#51483F]"

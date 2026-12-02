@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpDown, Image as ImageIcon } from 'lucide-react';
 import type { PublicCalendarDay } from '../types/calendar';
+import { ResponsivePicture } from './ResponsivePicture';
 
 interface PhotoGalleryProps {
   days: PublicCalendarDay[];
@@ -31,7 +32,7 @@ export function PhotoGallery({
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
 
   const unlockedMemories = days
-    .filter((d) => d.is_available && d.photo_url)
+    .filter((d) => d.is_available && (d.photo_url || d.thumbnail_url || d.variants))
     .sort((a, b) =>
       sortOrder === 'asc'
         ? a.scheduled_date.localeCompare(b.scheduled_date)
@@ -108,12 +109,15 @@ export function PhotoGallery({
               className="group cursor-pointer bg-white p-3.5 sm:p-4 pb-6 rounded-2xl border border-[#E8DED0] hover:border-[#C4A477] shadow-[0_8px_24px_-14px_rgba(81,72,63,0.18)] hover:-translate-y-1 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C4A477]"
             >
               <div className="aspect-[4/3] rounded-xl overflow-hidden bg-[#F4EFE6]">
-                <img
-                  src={memory.thumbnail_url || memory.photo_url || ''}
-                  alt={memory.photo_title || `Day ${memory.day_number} memory`}
-                  referrerPolicy="no-referrer"
+                <ResponsivePicture
+                  variants={memory.variants}
+                  photoUrl={memory.photo_url}
+                  thumbnailUrl={memory.thumbnail_url}
+                  context="grid"
                   loading="lazy"
-                  className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                  alt={memory.photo_title || `Day ${memory.day_number} memory`}
+                  className="block w-full h-full"
+                  imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                 />
               </div>
 

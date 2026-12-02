@@ -145,16 +145,26 @@ export function CalendarDoor({ day, isOpenedLocally, onSelect }: CalendarDoorPro
         </div>
 
         {/* Tiny thumbnail peek if opened previously and thumbnail exists */}
-        {!isLockedFuture && isAvailable && isOpenedLocally && day.thumbnail_url && (
-          <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg overflow-hidden border border-[#E8DED0] shrink-0 bg-[#FAF8F3]">
-            <img
-              src={day.thumbnail_url}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-          </div>
-        )}
+        {!isLockedFuture &&
+          isAvailable &&
+          isOpenedLocally &&
+          (day.variants?.thumb_320?.fallback_url || day.thumbnail_url) && (
+            <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg overflow-hidden border border-[#E8DED0] shrink-0 bg-[#FAF8F3]">
+              <img
+                src={
+                  day.variants?.thumb_320?.webp_url ||
+                  day.variants?.thumb_320?.fallback_url ||
+                  day.thumbnail_url ||
+                  ''
+                }
+                alt=""
+                loading="lazy"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </div>
+          )}
       </div>
     </button>
   );

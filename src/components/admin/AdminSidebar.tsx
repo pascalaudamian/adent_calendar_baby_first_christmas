@@ -13,6 +13,7 @@ import {
   Share2,
   X,
 } from 'lucide-react';
+import { useOverlayBack } from '../../lib/overlayHistory';
 import type { UserProfile } from '../../types/calendar';
 
 export type AdminTab =
@@ -73,6 +74,8 @@ export function AdminSidebar({
   onViewCalendar,
   onLogout,
 }: AdminSidebarProps) {
+  useOverlayBack('admin-mobile-drawer', mobileOpen, onCloseMobile);
+
   const isAdmin = user.role === 'admin';
   const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 

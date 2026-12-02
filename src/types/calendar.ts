@@ -37,6 +37,35 @@ export interface CalendarSettings {
   updated_at: string;
 }
 
+export type ImageVariantTier =
+  | 'thumb_320'
+  | 'small_640'
+  | 'mobile_1080'
+  | 'tablet_1440'
+  | 'desktop_1920';
+
+export interface StoredImageVariantPaths {
+  width: number;
+  height: number;
+  avif?: string;
+  webp?: string;
+  fallback: string;
+  fallback_mime?: string;
+}
+
+export type StoredImageVariantsMap = Partial<Record<ImageVariantTier, StoredImageVariantPaths>>;
+
+export interface SignedImageVariantUrls {
+  width: number;
+  height: number;
+  avif_url?: string | null;
+  webp_url?: string | null;
+  fallback_url: string;
+  fallback_mime?: string;
+}
+
+export type SignedImageVariantsMap = Partial<Record<ImageVariantTier, SignedImageVariantUrls>>;
+
 export interface CalendarDayAdmin {
   id: string;
   calendar_id: string;
@@ -44,9 +73,16 @@ export interface CalendarDayAdmin {
   scheduled_date: string; // YYYY-MM-DD
   storage_path: string | null;
   thumbnail_path: string | null;
+  original_path?: string | null;
+  original_mime?: string | null;
+  image_width?: number | null;
+  image_height?: number | null;
+  is_animated?: boolean;
+  image_variants?: StoredImageVariantsMap | null;
   file_hash: string | null;
   photo_url: string | null;
   thumbnail_url: string | null;
+  variants?: SignedImageVariantsMap | null;
   photo_title: string;
   message: string;
   caption: string;
@@ -64,6 +100,10 @@ export interface PublicCalendarDay {
   is_available: boolean; // unlocked AND published with content
   photo_url: string | null;
   thumbnail_url: string | null;
+  image_width?: number | null;
+  image_height?: number | null;
+  is_animated?: boolean;
+  variants?: SignedImageVariantsMap | null;
   photo_title: string | null;
   message: string | null;
   caption: string | null;
