@@ -74,7 +74,7 @@ export function sha256Hex(input: string | Buffer): string {
 
 export interface TokenPayload {
   sub: string;
-  role: 'admin' | 'parent' | 'family_member' | 'family';
+  role: 'admin' | 'parent' | 'editor' | 'family_member' | 'family';
   email?: string;
   fullName?: string;
   calendarId?: string;
@@ -121,7 +121,7 @@ export function verifyToken(token: string): TokenPayload | null {
 
 export function signMediaUrl(
   dayId: string,
-  variant: string,
+  variant: 'full' | 'thumb',
   storagePath: string,
   scope: 'public' | 'admin',
   ttlSeconds = 900
@@ -129,12 +129,12 @@ export function signMediaUrl(
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const message = `${dayId}:${variant}:${storagePath}:${scope}:${exp}`;
   const sig = crypto.createHmac('sha256', getSigningSecret()).update(message).digest('base64url');
-  return `/api/media/${encodeURIComponent(dayId)}/${encodeURIComponent(variant)}?exp=${exp}&scope=${scope}&sig=${sig}`;
+  return `/api/media/${encodeURIComponent(dayId)}/${variant}?exp=${exp}&scope=${scope}&sig=${sig}`;
 }
 
 export function verifyMediaSignature(
   dayId: string,
-  variant: string,
+  variant: 'full' | 'thumb',
   storagePath: string,
   scope: 'public' | 'admin',
   expStr: string,
@@ -145,6 +145,49 @@ export function verifyMediaSignature(
     return false;
   }
   const message = `${dayId}:${variant}:${storagePath}:${scope}:${exp}`;
+  const expected = crypto.createHmac('sha256', getSigningSecret()).update(message).digest('base64url');
+  try {
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expected);
+    return sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
+  } catch {
+    return false;
+  }
+}
+
+export type BackgroundMediaVariant =
+  | 'desktop-webp'
+  | 'desktop-fallback'
+  | 'desktop-mobile'
+  | 'mobile-webp'
+  | 'mobile-fallback';
+
+export function signBackgroundMediaUrl(
+  calendarId: string,
+  variant: BackgroundMediaVariant,
+  storagePath: string,
+  scope: 'public' | 'admin',
+  ttlSeconds = 900
+): string {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const message = `bg:${calendarId}:${variant}:${storagePath}:${scope}:${exp}`;
+  const sig = crypto.createHmac('sha256', getSigningSecret()).update(message).digest('base64url');
+  return `/api/bg-media/${encodeURIComponent(calendarId)}/${variant}?exp=${exp}&scope=${scope}&sig=${sig}`;
+}
+
+export function verifyBackgroundMediaSignature(
+  calendarId: string,
+  variant: BackgroundMediaVariant,
+  storagePath: string,
+  scope: 'public' | 'admin',
+  expStr: string,
+  sig: string
+): boolean {
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) {
+    return false;
+  }
+  const message = `bg:${calendarId}:${variant}:${storagePath}:${scope}:${exp}`;
   const expected = crypto.createHmac('sha256', getSigningSecret()).update(message).digest('base64url');
   try {
     const sigBuf = Buffer.from(sig);

@@ -1,4 +1,5 @@
-import type { PublicCalendarDay } from '../types/calendar';
+import type { CalendarThemeConfig, PublicCalendarDay } from '../types/calendar';
+import { FONT_FAMILY_MAP, getRadiusPx } from '../lib/themes';
 import { CalendarDoor } from './CalendarDoor';
 
 interface AdventCalendarProps {
@@ -6,6 +7,7 @@ interface AdventCalendarProps {
   openedDayNumbers: number[];
   loading: boolean;
   onSelectDay: (day: PublicCalendarDay) => void;
+  theme?: CalendarThemeConfig;
 }
 
 export function AdventCalendar({
@@ -13,19 +15,33 @@ export function AdventCalendar({
   openedDayNumbers,
   loading,
   onSelectDay,
+  theme,
 }: AdventCalendarProps) {
+  const titleFont = FONT_FAMILY_MAP[theme?.typography_settings?.titleFont || 'cormorant'];
+  const titleColor = theme?.typography_settings?.titleColor || '#51483F';
+  const subtitleColor = theme?.typography_settings?.subtitleColor || '#7B7065';
+  const borderColor = theme?.tile_settings?.borderColor || '#E8DED0';
+  const lockedBg = theme?.tile_settings?.lockedBg || '#E8DED0';
+  const radius = getRadiusPx(theme?.tile_settings?.radius || 'lg');
+
   return (
     <section id="advent-grid" className="max-w-6xl mx-auto px-4 sm:px-6 pb-16 sm:pb-24">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-6 border-b border-[#E8DED0]">
+      <div
+        className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-6 border-b"
+        style={{ borderColor }}
+      >
         <div>
-          <h2 className="font-serif-display text-3xl sm:text-4xl font-medium text-[#51483F]">
+          <h2
+            className="text-3xl sm:text-4xl font-medium"
+            style={{ fontFamily: titleFont, color: titleColor }}
+          >
             The 24 Doors of December
           </h2>
-          <p className="mt-1 text-sm text-[#7B7065]">
+          <p className="mt-1 text-sm" style={{ color: subtitleColor }}>
             Tap today&apos;s illuminated door or revisit any unlocked memory.
           </p>
         </div>
-        <div className="flex items-center gap-3 text-xs text-[#7B7065]">
+        <div className="flex items-center gap-3 text-xs" style={{ color: subtitleColor }}>
           <span>{days.filter((d) => d.is_available).length} unlocked</span>
           <span aria-hidden="true">·</span>
           <span>{days.length || 24} total doors</span>
@@ -37,7 +53,8 @@ export function AdventCalendar({
           {Array.from({ length: 24 }, (_, idx) => (
             <div
               key={idx}
-              className="min-h-[108px] sm:min-h-[148px] rounded-2xl bg-[#E8DED0]/40 animate-pulse"
+              className="min-h-[108px] sm:min-h-[148px] animate-pulse opacity-60"
+              style={{ backgroundColor: lockedBg, borderRadius: radius }}
             />
           ))}
         </div>
@@ -49,6 +66,7 @@ export function AdventCalendar({
               day={day}
               isOpenedLocally={openedDayNumbers.includes(day.day_number)}
               onSelect={onSelectDay}
+              theme={theme}
             />
           ))}
         </div>

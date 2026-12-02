@@ -11,16 +11,18 @@ import {
   LogOut,
   ExternalLink,
   Share2,
+  Palette,
+  Plus,
   X,
 } from 'lucide-react';
-import { useOverlayBack } from '../../lib/overlayHistory';
-import type { UserProfile } from '../../types/calendar';
+import type { CalendarSummary, UserProfile } from '../../types/calendar';
 
 export type AdminTab =
   | 'overview'
   | 'calendar'
   | 'photos'
   | 'messages'
+  | 'design'
   | 'invitations'
   | 'family'
   | 'gallery'
@@ -31,6 +33,12 @@ interface AdminSidebarProps {
   activeTab: AdminTab;
   user: UserProfile;
   mobileOpen: boolean;
+  calendars: CalendarSummary[];
+  selectedCalendarId: string;
+  canCustomizeTheme: boolean;
+  canCreateCalendar: boolean;
+  onSelectCalendar: (calendarId: string) => void;
+  onOpenCreateCalendar: () => void;
   onCloseMobile: () => void;
   onSelectTab: (tab: AdminTab) => void;
   onOpenShareModal: () => void;
@@ -42,17 +50,18 @@ const NAV_ITEMS: Array<{
   id: AdminTab;
   label: string;
   icon: typeof LayoutDashboard;
-  adminOnly?: boolean;
+  minAccess: 'all' | 'editor' | 'theme' | 'admin';
 }> = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'calendar', label: 'My Calendar', icon: CalendarDays },
-  { id: 'photos', label: 'Manage Photos', icon: Upload, adminOnly: true },
-  { id: 'messages', label: 'Daily Messages', icon: MessageSquareHeart, adminOnly: true },
-  { id: 'invitations', label: 'Family Invitations', icon: MailPlus, adminOnly: true },
-  { id: 'family', label: 'Family Members', icon: Users, adminOnly: true },
-  { id: 'gallery', label: 'Memory Wall', icon: Images },
-  { id: 'settings', label: 'Calendar Settings', icon: Settings, adminOnly: true },
-  { id: 'account', label: 'Account Settings', icon: UserCog },
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard, minAccess: 'all' },
+  { id: 'calendar', label: 'My Calendar', icon: CalendarDays, minAccess: 'all' },
+  { id: 'photos', label: 'Manage Photos', icon: Upload, minAccess: 'editor' },
+  { id: 'messages', label: 'Daily Messages', icon: MessageSquareHeart, minAccess: 'editor' },
+  { id: 'design', label: 'Design & Themes', icon: Palette, minAccess: 'theme' },
+  { id: 'invitations', label: 'Family Invitations', icon: MailPlus, minAccess: 'admin' },
+  { id: 'family', label: 'Family Members', icon: Users, minAccess: 'admin' },
+  { id: 'gallery', label: 'Memory Wall', icon: Images, minAccess: 'all' },
+  { id: 'settings', label: 'Calendar Settings', icon: Settings, minAccess: 'admin' },
+  { id: 'account', label: 'Account Settings', icon: UserCog, minAccess: 'all' },
 ];
 
 function getInitials(name?: string, email?: string): string {
@@ -68,16 +77,28 @@ export function AdminSidebar({
   activeTab,
   user,
   mobileOpen,
+  calendars,
+  selectedCalendarId,
+  canCustomizeTheme,
+  canCreateCalendar,
+  onSelectCalendar,
+  onOpenCreateCalendar,
   onCloseMobile,
   onSelectTab,
   onOpenShareModal,
   onViewCalendar,
   onLogout,
 }: AdminSidebarProps) {
-  useOverlayBack('admin-mobile-drawer', mobileOpen, onCloseMobile);
+  const activeSummary = calendars.find((c) => c.id === selectedCalendarId);
+  const isCalendarAdmin = user.role === 'admin' || Boolean(activeSummary?.is_owner);
+  const canEditContent = isCalendarAdmin || user.role === 'editor' || Boolean(activeSummary?.can_edit_content);
 
-  const isAdmin = user.role === 'admin';
-  const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+  const visibleItems = NAV_ITEMS.filter((item) => {
+    if (item.minAccess === 'all') return true;
+    if (item.minAccess === 'editor') return canEditContent;
+    if (item.minAccess === 'theme') return canCustomizeTheme || isCalendarAdmin;
+    return isCalendarAdmin;
+  });
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white border-r border-[#E8DED0] w-68">
@@ -99,8 +120,49 @@ export function AdminSidebar({
         </button>
       </div>
 
+      {/* Multi-Calendar Switcher */}
+      <div className="px-3.5 py-3 border-b border-[#E8DED0] bg-[#FAF8F3]/40 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium text-[#7B7065] uppercase tracking-wider">
+            Active Calendar
+          </span>
+          {canCreateCalendar && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenCreateCalendar();
+                onCloseMobile();
+              }}
+              className="text-[11px] font-medium text-[#A98B68] hover:text-[#51483F] flex items-center gap-0.5"
+            >
+              <Plus className="w-3 h-3" />
+              <span>New</span>
+            </button>
+          )}
+        </div>
+        <select
+          aria-label="Select Advent Calendar"
+          value={selectedCalendarId}
+          onChange={(e) => {
+            onSelectCalendar(e.target.value);
+            onCloseMobile();
+          }}
+          className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-[#E8DED0] text-xs font-medium text-[#51483F]"
+        >
+          {calendars.length === 0 ? (
+            <option value={selectedCalendarId}>Primary Calendar</option>
+          ) : (
+            calendars.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.calendar_title} ({c.calendar_year})
+              </option>
+            ))
+          )}
+        </select>
+      </div>
+
       {/* Profile Summary Card */}
-      <div className="px-4 py-4 border-b border-[#E8DED0] bg-[#FAF8F3]/60">
+      <div className="px-4 py-3.5 border-b border-[#E8DED0] bg-[#FAF8F3]/60">
         <button
           type="button"
           onClick={() => {
@@ -109,7 +171,7 @@ export function AdminSidebar({
           }}
           className="w-full flex items-center gap-3 text-left group"
         >
-          <div className="w-10 h-10 rounded-full bg-[#E8DED0] text-[#51483F] font-serif-display text-base font-medium flex items-center justify-center shrink-0 border border-[#C4A477]/40">
+          <div className="w-9 h-9 rounded-full bg-[#E8DED0] text-[#51483F] font-serif-display text-sm font-medium flex items-center justify-center shrink-0 border border-[#C4A477]/40">
             {getInitials(user.full_name, user.email)}
           </div>
           <div className="min-w-0 flex-1">
@@ -124,8 +186,8 @@ export function AdminSidebar({
         </button>
       </div>
 
-      {/* Share Primary CTA (Admins) */}
-      {isAdmin && (
+      {/* Share Primary CTA (Admins / Owners) */}
+      {isCalendarAdmin && (
         <div className="px-3.5 pt-3.5">
           <button
             type="button"

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ArrowLeft, Upload, Trash2, Check, Image as ImageIcon } from 'lucide-react';
 import type { CalendarDayAdmin, DayStatus } from '../../types/calendar';
 import {
@@ -7,60 +7,23 @@ import {
   updateAdminDay,
   uploadAdminDayPhoto,
 } from '../../lib/api';
-import { ResponsivePicture } from '../ResponsivePicture';
 import { useToast } from '../ToastContext';
 
 interface DailyContentEditorProps {
+  calendarId: string;
   day: CalendarDayAdmin;
   onBack: () => void;
   onSaved: (updated: CalendarDayAdmin) => void;
 }
 
-const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
-const ACCEPTED_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-  'image/avif',
-  'image/heic',
-  'image/heif',
-  'image/heic-sequence',
-  'image/heif-sequence',
-  'image/gif',
-  'image/bmp',
-  'image/x-ms-bmp',
-  'image/tiff',
-  'image/tif',
-]);
-const ACCEPTED_EXTENSIONS = new Set([
-  '.jpg',
-  '.jpeg',
-  '.png',
-  '.webp',
-  '.avif',
-  '.heic',
-  '.heif',
-  '.gif',
-  '.bmp',
-  '.tif',
-  '.tiff',
-]);
-const INPUT_ACCEPT =
-  'image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/gif,image/bmp,image/tiff,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.gif,.bmp,.tif,.tiff';
+const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-function isAcceptedImageFile(file: File): boolean {
-  const mime = (file.type || '').toLowerCase();
-  if (mime && ACCEPTED_MIME_TYPES.has(mime)) return true;
-  const dotIdx = file.name.lastIndexOf('.');
-  if (dotIdx !== -1) {
-    const ext = file.name.slice(dotIdx).toLowerCase();
-    if (ACCEPTED_EXTENSIONS.has(ext)) return true;
-  }
-  return false;
-}
-
-export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorProps) {
+export function DailyContentEditor({
+  calendarId,
+  day,
+  onBack,
+  onSaved,
+}: DailyContentEditorProps) {
   const { notify, confirm } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -73,43 +36,23 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
 
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [localPreview, setLocalPreview] = useState<string | null>(null);
-  const [localPreviewError, setLocalPreviewError] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [saving, setSaving] = useState(false);
   const [dragActive, setDragActive] = useState(false);
 
-  useEffect(() => {
-    setCurrentDay(day);
-    setScheduledDate(day.scheduled_date);
-    setPhotoTitle(day.photo_title || '');
-    setMessage(day.message || '');
-    setCaption(day.caption || '');
-    setStatus(day.status);
-  }, [day]);
-
-  useEffect(() => {
-    return () => {
-      if (localPreview) URL.revokeObjectURL(localPreview);
-    };
-  }, [localPreview]);
-
   const handleFileSelected = (file: File | undefined) => {
     if (!file) return;
-    if (!isAcceptedImageFile(file)) {
-      notify(
-        'Unsupported format. Please select JPG, PNG, WEBP, HEIC, AVIF, GIF, BMP, or TIFF.',
-        'error'
-      );
+    if (!ACCEPTED_TYPES.includes(file.type)) {
+      notify('Please select a JPG, JPEG, PNG, or WEBP photograph.', 'error');
       return;
     }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      notify('File size exceeds the 20 MB limit.', 'error');
+    if (file.size > 15 * 1024 * 1024) {
+      notify('File size exceeds the 15 MB limit.', 'error');
       return;
     }
     if (localPreview) URL.revokeObjectURL(localPreview);
     setPendingFile(file);
     setLocalPreview(URL.createObjectURL(file));
-    setLocalPreviewError(false);
   };
 
   const handleSave = async (targetStatus: DayStatus) => {
@@ -129,7 +72,8 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
               status: targetStatus,
               allowDuplicate,
             },
-            (pct) => setUploadProgress(pct)
+            (pct) => setUploadProgress(pct),
+            calendarId
           );
 
         try {
@@ -158,13 +102,17 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
       }
 
       // Persist text/date/status fields
-      const updatedRes = await updateAdminDay(currentDay.day_number, {
-        photo_title: photoTitle,
-        message,
-        caption,
-        scheduled_date: scheduledDate,
-        status: targetStatus,
-      });
+      const updatedRes = await updateAdminDay(
+        currentDay.day_number,
+        {
+          photo_title: photoTitle,
+          message,
+          caption,
+          scheduled_date: scheduledDate,
+          status: targetStatus,
+        },
+        calendarId
+      );
       latest = updatedRes.day;
       setCurrentDay(latest);
       setStatus(latest.status);
@@ -173,7 +121,6 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
         URL.revokeObjectURL(localPreview);
         setLocalPreview(null);
       }
-      setLocalPreviewError(false);
       onSaved(latest);
       notify(
         targetStatus === 'published'
@@ -195,7 +142,6 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
       setPendingFile(null);
       if (localPreview) URL.revokeObjectURL(localPreview);
       setLocalPreview(null);
-      setLocalPreviewError(false);
       return;
     }
     if (!currentDay.storage_path) return;
@@ -209,7 +155,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
 
     setSaving(true);
     try {
-      const res = await deleteAdminDayPhoto(currentDay.day_number);
+      const res = await deleteAdminDayPhoto(currentDay.day_number, calendarId);
       setCurrentDay(res.day);
       setStatus(res.day.status);
       onSaved(res.day);
@@ -232,7 +178,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
 
     setSaving(true);
     try {
-      const res = await resetAdminDay(currentDay.day_number);
+      const res = await resetAdminDay(currentDay.day_number, calendarId);
       setCurrentDay(res.day);
       setPhotoTitle('');
       setMessage('');
@@ -252,10 +198,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
     }
   };
 
-  const hasExistingPhoto = Boolean(
-    currentDay.variants || currentDay.photo_url || currentDay.thumbnail_url
-  );
-  const activePhotoSrc = Boolean(localPreview || hasExistingPhoto);
+  const activePhotoSrc = localPreview || currentDay.photo_url || currentDay.thumbnail_url;
 
   return (
     <div className="space-y-6">
@@ -315,35 +258,12 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
                   : 'border-[#E8DED0] bg-[#FAF8F3]'
               }`}
             >
-              {localPreview ? (
-                localPreviewError && pendingFile ? (
-                  <div className="p-6 text-center">
-                    <ImageIcon className="w-8 h-8 text-[#A98B68] mx-auto mb-2" />
-                    <p className="text-sm font-medium text-[#51483F] truncate max-w-[240px] mx-auto">
-                      {pendingFile.name}
-                    </p>
-                    <p className="mt-1 text-xs text-[#7B7065]">
-                      Ready for automatic conversion &amp; responsive variant generation
-                    </p>
-                  </div>
-                ) : (
-                  <img
-                    src={localPreview}
-                    alt={photoTitle || `Day ${currentDay.day_number} preview`}
-                    referrerPolicy="no-referrer"
-                    onError={() => setLocalPreviewError(true)}
-                    className="w-full h-full object-contain"
-                  />
-                )
-              ) : hasExistingPhoto ? (
-                <ResponsivePicture
-                  variants={currentDay.variants}
-                  photoUrl={currentDay.photo_url}
-                  thumbnailUrl={currentDay.thumbnail_url}
-                  context="modal"
+              {activePhotoSrc ? (
+                <img
+                  src={activePhotoSrc}
                   alt={photoTitle || `Day ${currentDay.day_number} preview`}
-                  className="w-full h-full flex items-center justify-center"
-                  imgClassName="w-full h-full object-contain"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
                 />
               ) : (
                 <div className="p-6 text-center">
@@ -352,7 +272,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
                     Drag & drop baby photograph here
                   </p>
                   <p className="mt-1 text-xs text-[#7B7065]">
-                    JPG, PNG, WEBP, HEIC, AVIF, GIF, BMP, TIFF up to 20 MB
+                    JPG, JPEG, PNG, or WEBP up to 15 MB
                   </p>
                 </div>
               )}
@@ -361,7 +281,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
             {saving && uploadProgress > 0 && (
               <div className="mt-3">
                 <div className="flex justify-between text-xs text-[#7B7065] mb-1">
-                  <span>Converting &amp; generating responsive variants...</span>
+                  <span>Optimizing & uploading...</span>
                   <span className="tabular-nums">{uploadProgress}%</span>
                 </div>
                 <div className="h-1.5 rounded-full bg-[#FAF8F3] overflow-hidden">
@@ -376,11 +296,8 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
             <input
               ref={fileInputRef}
               type="file"
-              accept={INPUT_ACCEPT}
-              onChange={(e) => {
-                handleFileSelected(e.target.files?.[0]);
-                e.target.value = '';
-              }}
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => handleFileSelected(e.target.files?.[0])}
               className="hidden"
             />
 

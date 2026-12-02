@@ -8,7 +8,7 @@ const ORNAMENT_IMAGE = '/src/assets/images/ornament_ribbon_detail_1796115385220.
 
 interface InvitationLandingPageProps {
   token: string;
-  onAccepted: () => Promise<void> | void;
+  onAccepted: (calendarId?: string) => Promise<void> | void;
   onNavigateLogin: () => void;
 }
 
@@ -54,9 +54,9 @@ export function InvitationLandingPage({
   const handleAccept = async () => {
     setAccepting(true);
     try {
-      await acceptInvitationToken(token);
+      const accepted = await acceptInvitationToken(token);
       notify('Invitation accepted. Welcome to the family calendar!', 'success');
-      await onAccepted();
+      await onAccepted(accepted.calendarId);
     } catch (err) {
       notify((err as Error).message, 'error');
       const refreshed = await fetchInvitationPreview(token).catch(() => null);

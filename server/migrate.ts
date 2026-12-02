@@ -43,7 +43,7 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
       invitations_tbl: string | null;
       members_tbl: string | null;
       activity_tbl: string | null;
-      variants_col: string | null;
+      calendar_settings_tbl: string | null;
     }>(`
       SELECT
         to_regclass('public.calendars')::text AS calendars_tbl,
@@ -51,14 +51,7 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
         to_regclass('public.family_invitations')::text AS invitations_tbl,
         to_regclass('public.calendar_members')::text AS members_tbl,
         to_regclass('public.activity_logs')::text AS activity_tbl,
-        (
-          SELECT column_name::text
-          FROM information_schema.columns
-          WHERE table_schema = 'public'
-            AND table_name = 'calendar_days'
-            AND column_name = 'image_variants'
-          LIMIT 1
-        ) AS variants_col
+        to_regclass('public.calendar_settings')::text AS calendar_settings_tbl
     `);
 
     const row = check.rows[0];
@@ -90,18 +83,18 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
       }
     }
 
-    if (!row?.variants_col) {
+    if (!row?.calendar_settings_tbl) {
       const m006 = path.resolve(
         process.cwd(),
         'supabase',
         'migrations',
-        '006_responsive_images_and_variants.sql'
+        '006_themes_and_backgrounds.sql'
       );
       if (fs.existsSync(m006)) {
         const sql = fs.readFileSync(m006, 'utf8');
         await client.query(sql);
         await client.query(`NOTIFY pgrst, 'reload schema';`);
-        console.log('Supabase responsive images migration (006) applied.');
+        console.log('Supabase themes & backgrounds migration (006) applied.');
       }
     }
   } catch (err) {

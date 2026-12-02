@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
-import { Eye, Check, MailPlus, UserCog, ArrowRight } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Eye, Check, MailPlus, UserCog, ArrowRight, Palette } from 'lucide-react';
 import type { AccessMode, CalendarSettings } from '../../types/calendar';
 import { updateAdminSettings } from '../../lib/api';
 import { useToast } from '../ToastContext';
 
 interface SettingsPanelProps {
+  calendarId: string;
   settings: CalendarSettings;
   onSettingsSaved: (updated: CalendarSettings) => void;
+  onOpenDesignThemes?: () => void;
   onOpenInvitations?: () => void;
   onOpenAccountSettings?: () => void;
 }
@@ -24,15 +26,8 @@ const TIMEZONE_OPTIONS = [
   'UTC',
 ];
 
-export function SettingsPanel({
-  settings,
-  onSettingsSaved,
-  onOpenInvitations,
-  onOpenAccountSettings,
-}: SettingsPanelProps) {
-  const { notify } = useToast();
-
-  const [form, setForm] = useState({
+function buildFormState(settings: CalendarSettings) {
+  return {
     baby_name: settings.baby_name || '',
     calendar_title: settings.calendar_title || '24 Little Moments',
     calendar_year: settings.calendar_year || 2026,
@@ -49,10 +44,26 @@ export function SettingsPanel({
     public_calendar_enabled: settings.public_calendar_enabled,
     access_mode: settings.access_mode as AccessMode,
     new_family_password: '',
-  });
+  };
+}
 
+export function SettingsPanel({
+  calendarId,
+  settings,
+  onSettingsSaved,
+  onOpenDesignThemes,
+  onOpenInvitations,
+  onOpenAccountSettings,
+}: SettingsPanelProps) {
+  const { notify } = useToast();
+
+  const [form, setForm] = useState(() => buildFormState(settings));
   const [showPreview, setShowPreview] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setForm(buildFormState(settings));
+  }, [calendarId, settings]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,23 +78,26 @@ export function SettingsPanel({
 
     setSaving(true);
     try {
-      const res = await updateAdminSettings({
-        baby_name: form.baby_name,
-        calendar_title: form.calendar_title,
-        calendar_year: Number(form.calendar_year),
-        start_date: form.start_date,
-        end_date: form.end_date,
-        timezone: form.timezone,
-        total_days: Number(form.total_days),
-        hero_title: form.hero_title,
-        hero_subtitle: form.hero_subtitle,
-        countdown_visible: form.countdown_visible,
-        music_enabled: form.music_enabled,
-        snow_enabled: form.snow_enabled,
-        public_calendar_enabled: form.public_calendar_enabled,
-        access_mode: form.access_mode,
-        new_family_password: form.new_family_password.trim() || undefined,
-      });
+      const res = await updateAdminSettings(
+        {
+          baby_name: form.baby_name,
+          calendar_title: form.calendar_title,
+          calendar_year: Number(form.calendar_year),
+          start_date: form.start_date,
+          end_date: form.end_date,
+          timezone: form.timezone,
+          total_days: Number(form.total_days),
+          hero_title: form.hero_title,
+          hero_subtitle: form.hero_subtitle,
+          countdown_visible: form.countdown_visible,
+          music_enabled: form.music_enabled,
+          snow_enabled: form.snow_enabled,
+          public_calendar_enabled: form.public_calendar_enabled,
+          access_mode: form.access_mode,
+          new_family_password: form.new_family_password.trim() || undefined,
+        },
+        calendarId
+      );
       setForm((prev) => ({ ...prev, new_family_password: '' }));
       onSettingsSaved(res.settings);
       notify('Calendar settings saved.', 'success');
@@ -106,14 +120,26 @@ export function SettingsPanel({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowPreview((v) => !v)}
-          className="min-h-[42px] px-4 py-2 rounded-xl bg-white border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center gap-2 self-start sm:self-auto"
-        >
-          <Eye className="w-4 h-4 text-[#A98B68]" />
-          <span>{showPreview ? 'Hide Live Preview' : 'Preview Changes'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {onOpenDesignThemes && (
+            <button
+              type="button"
+              onClick={onOpenDesignThemes}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#C4A477] hover:bg-[#A98B68] text-white text-xs font-medium flex items-center gap-2"
+            >
+              <Palette className="w-4 h-4" />
+              <span>Design &amp; Themes</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowPreview((v) => !v)}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-white border border-[#E8DED0] hover:border-[#C4A477] text-xs font-medium text-[#51483F] flex items-center gap-2"
+          >
+            <Eye className="w-4 h-4 text-[#A98B68]" />
+            <span>{showPreview ? 'Hide Live Preview' : 'Preview Changes'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Live Preview Panel before saving */}

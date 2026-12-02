@@ -18,6 +18,7 @@ import type { FamilyInvitationRecord, InvitationStatus } from '../../types/calen
 import { useToast } from '../ToastContext';
 
 interface FamilyInvitationsManagerProps {
+  calendarId: string;
   calendarTitle: string;
   babyName: string;
   onChanged?: () => void;
@@ -31,6 +32,7 @@ function statusTextClass(status: InvitationStatus): string {
 }
 
 export function FamilyInvitationsManager({
+  calendarId,
   calendarTitle,
   babyName,
   onChanged,
@@ -53,7 +55,7 @@ export function FamilyInvitationsManager({
   const loadInvitations = async () => {
     setLoading(true);
     try {
-      const res = await fetchFamilyInvitations();
+      const res = await fetchFamilyInvitations(calendarId);
       setInvitations(res.invitations);
     } catch (err) {
       notify((err as Error).message, 'error');
@@ -64,19 +66,22 @@ export function FamilyInvitationsManager({
 
   useEffect(() => {
     void loadInvitations();
-  }, []);
+  }, [calendarId]);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreating(true);
     setCopied(false);
     try {
-      const res = await createFamilyInvitation({
-        invited_name: invitedName.trim() || 'Family & Friends',
-        invited_email: invitedEmail.trim(),
-        expires_in_days: expiresInDays > 0 ? expiresInDays : null,
-        max_uses: maxUses,
-      });
+      const res = await createFamilyInvitation(
+        {
+          invited_name: invitedName.trim() || 'Family & Friends',
+          invited_email: invitedEmail.trim(),
+          expires_in_days: expiresInDays > 0 ? expiresInDays : null,
+          max_uses: maxUses,
+        },
+        calendarId
+      );
       const url = `${window.location.origin}/invite/${encodeURIComponent(res.rawToken)}`;
       setLatestUrl(url);
       setLatestRecipient(res.invitation.invited_name);
@@ -94,7 +99,7 @@ export function FamilyInvitationsManager({
 
   const handleResend = async (inv: FamilyInvitationRecord) => {
     try {
-      const res = await resendFamilyInvitation(inv.id);
+      const res = await resendFamilyInvitation(inv.id, calendarId);
       const url = `${window.location.origin}/invite/${encodeURIComponent(res.rawToken)}`;
       setLatestUrl(url);
       setLatestRecipient(res.invitation.invited_name);
@@ -116,7 +121,7 @@ export function FamilyInvitationsManager({
     if (!ok) return;
 
     try {
-      await revokeFamilyInvitation(inv.id);
+      await revokeFamilyInvitation(inv.id, calendarId);
       setInvitations((prev) =>
         prev.map((x) =>
           x.id === inv.id ? { ...x, status: 'revoked', revoked_at: new Date().toISOString() } : x

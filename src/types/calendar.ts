@@ -2,11 +2,149 @@ export type DayStatus = 'empty' | 'draft' | 'scheduled' | 'published';
 
 export type AccessMode = 'public' | 'password' | 'invite';
 
-export type UserRole = 'admin' | 'parent' | 'family_member';
+export type UserRole = 'admin' | 'parent' | 'editor' | 'family_member';
 
 export type InvitationStatus = 'pending' | 'accepted' | 'expired' | 'revoked';
 
 export type MemberAccessStatus = 'pending' | 'active' | 'revoked' | 'expired';
+
+export type ThemeId =
+  | 'elegant-christmas'
+  | 'scandinavian-cozy'
+  | 'baby-wonderland'
+  | 'classic-christmas'
+  | 'winter-magic'
+  | 'midnight-christmas'
+  | 'minimal-modern'
+  | 'candy-christmas';
+
+export type BackgroundType = 'theme' | 'preset' | 'image' | 'solid' | 'gradient' | 'pattern';
+
+export type BackgroundPatternId =
+  | 'none'
+  | 'snowflakes'
+  | 'stars'
+  | 'linen'
+  | 'plaid'
+  | 'candystripe'
+  | 'dots'
+  | 'grid'
+  | 'clouds'
+  | 'frost';
+
+export type FontChoice =
+  | 'cormorant'
+  | 'playfair'
+  | 'fraunces'
+  | 'outfit'
+  | 'dm-sans'
+  | 'plus-jakarta'
+  | 'lora';
+
+export type PhotoFrameStyle =
+  | 'polaroid'
+  | 'minimal-mat'
+  | 'gilded'
+  | 'frosted'
+  | 'gallery-border'
+  | 'rounded-mat';
+
+export type ButtonStyleChoice = 'rounded' | 'pill' | 'sharp' | 'outline';
+
+export type DecorativeAccentStyle =
+  | 'classic'
+  | 'botanical'
+  | 'celestial'
+  | 'heirloom'
+  | 'snowflake'
+  | 'minimal'
+  | 'playful';
+
+export interface GradientSettings {
+  angle: number;
+  colors: string[];
+}
+
+export interface BackgroundPositionSettings {
+  size: 'cover' | 'contain' | 'auto';
+  alignment: 'center center' | 'top center' | 'bottom center' | 'left center' | 'right center';
+  repeat: 'no-repeat' | 'repeat' | 'repeat-x' | 'repeat-y';
+  blur: number; // 0..24 px
+  brightness: number; // 50..150 %
+  contrast: number; // 60..140 %
+}
+
+export interface BackgroundOverlaySettings {
+  color: string;
+  opacity: number; // 0..85 %
+}
+
+export interface BackgroundEffectsSettings {
+  enabled: boolean;
+  snow: boolean;
+  stars: boolean;
+  bokeh: boolean;
+  particles: boolean;
+  intensity: 'subtle' | 'medium' | 'festive';
+  pattern: BackgroundPatternId;
+  patternOpacity: number; // 0..40 %
+}
+
+export interface TypographySettings {
+  titleFont: FontChoice;
+  bodyFont: FontChoice;
+  numberFont: FontChoice;
+  titleSize: 'sm' | 'md' | 'lg' | 'xl';
+  titleColor: string;
+  subtitleColor: string;
+  accentColor: string;
+}
+
+export interface TileSettings {
+  cardBg: string;
+  lockedBg: string;
+  borderColor: string;
+  borderWidth: 0 | 1 | 2;
+  radius: 'none' | 'sm' | 'md' | 'lg' | 'xl';
+  shadow: 'none' | 'soft' | 'elevated' | 'glow';
+  numberColor: string;
+  lockedNumberColor: string;
+  photoFrameStyle: PhotoFrameStyle;
+  buttonStyle: ButtonStyleChoice;
+}
+
+export interface CustomDesignSettings {
+  decorativeAccents: DecorativeAccentStyle;
+  headerStyle: 'frosted' | 'solid' | 'minimal';
+  isDark?: boolean;
+}
+
+export interface CalendarThemeConfig {
+  id?: string;
+  calendar_id: string;
+  owner_id?: string | null;
+  theme_id: ThemeId;
+  background_type: BackgroundType;
+  background_preset_id: string | null;
+  use_same_background_on_mobile: boolean;
+  background_color: string;
+  gradient_settings: GradientSettings;
+  background_position: BackgroundPositionSettings;
+  background_overlay: BackgroundOverlaySettings;
+  background_effects: BackgroundEffectsSettings;
+  typography_settings: TypographySettings;
+  tile_settings: TileSettings;
+  custom_design_settings: CustomDesignSettings;
+  // Signed temporary delivery URLs (never raw storage paths!)
+  background_image_url?: string | null;
+  background_fallback_url?: string | null;
+  background_mobile_variant_url?: string | null;
+  mobile_background_image_url?: string | null;
+  mobile_background_fallback_url?: string | null;
+  has_desktop_image?: boolean;
+  has_mobile_image?: boolean;
+  updated_at?: string;
+}
 
 export interface UserProfile {
   id: string;
@@ -18,6 +156,7 @@ export interface UserProfile {
 
 export interface CalendarSettings {
   id: string;
+  owner_id?: string | null;
   baby_name: string;
   calendar_title: string;
   calendar_year: number;
@@ -37,34 +176,18 @@ export interface CalendarSettings {
   updated_at: string;
 }
 
-export type ImageVariantTier =
-  | 'thumb_320'
-  | 'small_640'
-  | 'mobile_1080'
-  | 'tablet_1440'
-  | 'desktop_1920';
-
-export interface StoredImageVariantPaths {
-  width: number;
-  height: number;
-  avif?: string;
-  webp?: string;
-  fallback: string;
-  fallback_mime?: string;
+export interface CalendarSummary {
+  id: string;
+  owner_id?: string | null;
+  calendar_title: string;
+  baby_name: string;
+  calendar_year: number;
+  theme_id: ThemeId;
+  can_customize_theme: boolean;
+  can_edit_content: boolean;
+  is_owner: boolean;
+  updated_at: string;
 }
-
-export type StoredImageVariantsMap = Partial<Record<ImageVariantTier, StoredImageVariantPaths>>;
-
-export interface SignedImageVariantUrls {
-  width: number;
-  height: number;
-  avif_url?: string | null;
-  webp_url?: string | null;
-  fallback_url: string;
-  fallback_mime?: string;
-}
-
-export type SignedImageVariantsMap = Partial<Record<ImageVariantTier, SignedImageVariantUrls>>;
 
 export interface CalendarDayAdmin {
   id: string;
@@ -73,16 +196,9 @@ export interface CalendarDayAdmin {
   scheduled_date: string; // YYYY-MM-DD
   storage_path: string | null;
   thumbnail_path: string | null;
-  original_path?: string | null;
-  original_mime?: string | null;
-  image_width?: number | null;
-  image_height?: number | null;
-  is_animated?: boolean;
-  image_variants?: StoredImageVariantsMap | null;
   file_hash: string | null;
   photo_url: string | null;
   thumbnail_url: string | null;
-  variants?: SignedImageVariantsMap | null;
   photo_title: string;
   message: string;
   caption: string;
@@ -100,10 +216,6 @@ export interface PublicCalendarDay {
   is_available: boolean; // unlocked AND published with content
   photo_url: string | null;
   thumbnail_url: string | null;
-  image_width?: number | null;
-  image_height?: number | null;
-  is_animated?: boolean;
-  variants?: SignedImageVariantsMap | null;
   photo_title: string | null;
   message: string | null;
   caption: string | null;
@@ -132,6 +244,7 @@ export interface PublicCalendarResponse {
     music_enabled: boolean;
     snow_enabled: boolean;
   };
+  theme?: CalendarThemeConfig;
   days: PublicCalendarDay[];
 }
 
@@ -183,6 +296,7 @@ export interface CalendarMemberRecord {
   member_name: string;
   member_email: string;
   role: UserRole;
+  can_customize_theme?: boolean;
   access_status: MemberAccessStatus;
   last_access_at: string | null;
   revoked_at: string | null;

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Volume2, VolumeX, Menu, X } from 'lucide-react';
-import type { UserRole } from '../types/calendar';
-import { useOverlayBack } from '../lib/overlayHistory';
+import type { CalendarThemeConfig, UserRole } from '../types/calendar';
+import { FONT_FAMILY_MAP, getButtonRadiusPx } from '../lib/themes';
 
 export type AppRoute =
   | 'home'
@@ -24,6 +24,7 @@ interface HeaderProps {
   isAuthenticated: boolean;
   userRole?: UserRole | null;
   onLogout?: () => void;
+  theme?: CalendarThemeConfig;
 }
 
 export function Header({
@@ -36,51 +37,90 @@ export function Header({
   isAuthenticated,
   userRole,
   onLogout,
+  theme,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  useOverlayBack('header-mobile-menu', mobileMenuOpen, () => setMobileMenuOpen(false));
 
   const handleNav = (route: AppRoute) => {
     setMobileMenuOpen(false);
     onNavigate(route);
   };
 
-  const canOpenStudio = userRole === 'admin' || userRole === 'parent';
+  const canOpenStudio =
+    userRole === 'admin' || userRole === 'parent' || userRole === 'editor';
+
+  const isDark = Boolean(theme?.custom_design_settings?.isDark);
+  const headerStyle = theme?.custom_design_settings?.headerStyle || 'frosted';
+  const titleFont = FONT_FAMILY_MAP[theme?.typography_settings?.titleFont || 'cormorant'];
+  const titleColor = theme?.typography_settings?.titleColor || '#51483F';
+  const subtitleColor = theme?.typography_settings?.subtitleColor || '#7B7065';
+  const accentColor = theme?.typography_settings?.accentColor || '#C4A477';
+  const borderColor = theme?.tile_settings?.borderColor || '#E8DED0';
+  const cardBg = theme?.tile_settings?.cardBg || '#FFFFFF';
+  const buttonRadius = getButtonRadiusPx(theme?.tile_settings?.buttonStyle || 'rounded');
+
+  const headerBg =
+    headerStyle === 'minimal'
+      ? 'transparent'
+      : headerStyle === 'solid'
+      ? isDark
+        ? '#0E1F1A'
+        : theme?.background_color || '#FAF8F3'
+      : isDark
+      ? 'rgba(14, 31, 26, 0.85)'
+      : 'rgba(250, 248, 243, 0.88)';
 
   return (
-    <header className="sticky top-0 z-30 bg-[#FAF8F3]/90 backdrop-blur-md border-b border-[#E8DED0]">
+    <header
+      className={`sticky top-0 z-30 transition-colors ${
+        headerStyle === 'frosted' ? 'backdrop-blur-md' : ''
+      } ${headerStyle === 'minimal' ? '' : 'border-b'}`}
+      style={{
+        backgroundColor: headerBg,
+        borderColor: headerStyle === 'minimal' ? 'transparent' : borderColor,
+      }}
+    >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-8">
         {/* Zone 1: Single-line Brand Wordmark */}
         <button
           type="button"
           onClick={() => handleNav('calendar')}
-          className="font-serif-display text-xl sm:text-2xl font-medium tracking-tight text-[#51483F] hover:text-[#A98B68] transition-colors whitespace-nowrap shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C4A477] rounded"
+          className="text-xl sm:text-2xl font-medium tracking-tight transition-colors whitespace-nowrap shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 rounded"
+          style={{
+            fontFamily: titleFont,
+            color: titleColor,
+          }}
         >
           {title || '24 Little Moments'}
         </button>
 
         {/* Zone 2: Clean single-line navigation links */}
-        <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#7B7065]">
+        <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
           <button
             type="button"
             onClick={() => handleNav('calendar')}
-            className={`py-1 whitespace-nowrap shrink-0 transition-colors border-b ${
-              activeRoute === 'calendar' || activeRoute === 'home'
-                ? 'text-[#51483F] border-[#C4A477]'
-                : 'border-transparent hover:text-[#51483F] hover:border-[#E8DED0]'
-            }`}
+            className="py-1 whitespace-nowrap shrink-0 transition-colors border-b"
+            style={{
+              color:
+                activeRoute === 'calendar' || activeRoute === 'home'
+                  ? titleColor
+                  : subtitleColor,
+              borderColor:
+                activeRoute === 'calendar' || activeRoute === 'home'
+                  ? accentColor
+                  : 'transparent',
+            }}
           >
             Advent Calendar
           </button>
           <button
             type="button"
             onClick={() => handleNav('memories')}
-            className={`py-1 whitespace-nowrap shrink-0 transition-colors border-b ${
-              activeRoute === 'memories'
-                ? 'text-[#51483F] border-[#C4A477]'
-                : 'border-transparent hover:text-[#51483F] hover:border-[#E8DED0]'
-            }`}
+            className="py-1 whitespace-nowrap shrink-0 transition-colors border-b"
+            style={{
+              color: activeRoute === 'memories' ? titleColor : subtitleColor,
+              borderColor: activeRoute === 'memories' ? accentColor : 'transparent',
+            }}
           >
             Memory Wall
           </button>
@@ -88,11 +128,11 @@ export function Header({
             <button
               type="button"
               onClick={() => handleNav('admin')}
-              className={`py-1 whitespace-nowrap shrink-0 transition-colors border-b ${
-                activeRoute === 'admin'
-                  ? 'text-[#51483F] border-[#C4A477]'
-                  : 'border-transparent hover:text-[#51483F] hover:border-[#E8DED0]'
-              }`}
+              className="py-1 whitespace-nowrap shrink-0 transition-colors border-b"
+              style={{
+                color: activeRoute === 'admin' ? titleColor : subtitleColor,
+                borderColor: activeRoute === 'admin' ? accentColor : 'transparent',
+              }}
             >
               Parent Studio
             </button>
@@ -103,7 +143,8 @@ export function Header({
                 setMobileMenuOpen(false);
                 onLogout?.();
               }}
-              className="py-1 whitespace-nowrap shrink-0 transition-colors border-b border-transparent hover:text-[#51483F] hover:border-[#E8DED0]"
+              className="py-1 whitespace-nowrap shrink-0 transition-colors border-b border-transparent"
+              style={{ color: subtitleColor }}
             >
               Sign Out
             </button>
@@ -111,7 +152,8 @@ export function Header({
             <button
               type="button"
               onClick={() => handleNav('login')}
-              className="py-1 whitespace-nowrap shrink-0 transition-colors border-b border-transparent hover:text-[#51483F] hover:border-[#E8DED0]"
+              className="py-1 whitespace-nowrap shrink-0 transition-colors border-b border-transparent"
+              style={{ color: subtitleColor }}
             >
               Sign In
             </button>
@@ -125,16 +167,18 @@ export function Header({
               type="button"
               onClick={onToggleMusic}
               aria-label={isMusicPlaying ? 'Pause holiday music' : 'Play holiday music'}
-              className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
-                isMusicPlaying
-                  ? 'bg-[#C4A477] text-white border-[#C4A477]'
-                  : 'bg-white text-[#51483F] border-[#E8DED0] hover:border-[#C4A477]'
-              }`}
+              className="min-h-[40px] px-3.5 py-2 text-xs font-medium border transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
+              style={{
+                borderRadius: buttonRadius,
+                backgroundColor: isMusicPlaying ? accentColor : cardBg,
+                color: isMusicPlaying ? (isDark ? '#0E1F1A' : '#FFFFFF') : titleColor,
+                borderColor: isMusicPlaying ? accentColor : borderColor,
+              }}
             >
               {isMusicPlaying ? (
                 <Volume2 className="w-4 h-4 shrink-0" />
               ) : (
-                <VolumeX className="w-4 h-4 shrink-0 text-[#A98B68]" />
+                <VolumeX className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
               )}
               <span className="hidden sm:inline">
                 {isMusicPlaying ? 'Pause Lullaby' : 'Play Lullaby'}
@@ -146,7 +190,8 @@ export function Header({
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#51483F] hover:bg-[#E8DED0]/40 transition-colors"
+            className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-colors"
+            style={{ color: titleColor }}
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -155,26 +200,42 @@ export function Header({
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-[#E8DED0] bg-[#FAF8F3] px-4 py-3 flex flex-col gap-1">
+        <div
+          className="md:hidden border-t px-4 py-3 flex flex-col gap-1"
+          style={{
+            backgroundColor: isDark ? '#0E1F1A' : theme?.background_color || '#FAF8F3',
+            borderColor,
+          }}
+        >
           <button
             type="button"
             onClick={() => handleNav('calendar')}
-            className={`min-h-[44px] px-3 rounded-xl text-left text-sm font-medium transition-colors ${
-              activeRoute === 'calendar' || activeRoute === 'home'
-                ? 'bg-white text-[#51483F] border border-[#E8DED0]'
-                : 'text-[#7B7065] hover:text-[#51483F]'
-            }`}
+            className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium transition-colors"
+            style={{
+              backgroundColor:
+                activeRoute === 'calendar' || activeRoute === 'home' ? cardBg : 'transparent',
+              color:
+                activeRoute === 'calendar' || activeRoute === 'home'
+                  ? titleColor
+                  : subtitleColor,
+              border:
+                activeRoute === 'calendar' || activeRoute === 'home'
+                  ? `1px solid ${borderColor}`
+                  : '1px solid transparent',
+            }}
           >
             Advent Calendar
           </button>
           <button
             type="button"
             onClick={() => handleNav('memories')}
-            className={`min-h-[44px] px-3 rounded-xl text-left text-sm font-medium transition-colors ${
-              activeRoute === 'memories'
-                ? 'bg-white text-[#51483F] border border-[#E8DED0]'
-                : 'text-[#7B7065] hover:text-[#51483F]'
-            }`}
+            className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium transition-colors"
+            style={{
+              backgroundColor: activeRoute === 'memories' ? cardBg : 'transparent',
+              color: activeRoute === 'memories' ? titleColor : subtitleColor,
+              border:
+                activeRoute === 'memories' ? `1px solid ${borderColor}` : '1px solid transparent',
+            }}
           >
             Memory Wall
           </button>
@@ -182,11 +243,13 @@ export function Header({
             <button
               type="button"
               onClick={() => handleNav('admin')}
-              className={`min-h-[44px] px-3 rounded-xl text-left text-sm font-medium transition-colors ${
-                activeRoute === 'admin'
-                  ? 'bg-white text-[#51483F] border border-[#E8DED0]'
-                  : 'text-[#7B7065] hover:text-[#51483F]'
-              }`}
+              className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium transition-colors"
+              style={{
+                backgroundColor: activeRoute === 'admin' ? cardBg : 'transparent',
+                color: activeRoute === 'admin' ? titleColor : subtitleColor,
+                border:
+                  activeRoute === 'admin' ? `1px solid ${borderColor}` : '1px solid transparent',
+              }}
             >
               Parent Studio
             </button>
@@ -197,7 +260,8 @@ export function Header({
                 setMobileMenuOpen(false);
                 onLogout?.();
               }}
-              className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium text-[#7B7065] hover:text-[#51483F]"
+              className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium"
+              style={{ color: subtitleColor }}
             >
               Sign Out
             </button>
@@ -205,7 +269,8 @@ export function Header({
             <button
               type="button"
               onClick={() => handleNav('login')}
-              className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium text-[#7B7065] hover:text-[#51483F]"
+              className="min-h-[44px] px-3 rounded-xl text-left text-sm font-medium"
+              style={{ color: subtitleColor }}
             >
               Sign In
             </button>

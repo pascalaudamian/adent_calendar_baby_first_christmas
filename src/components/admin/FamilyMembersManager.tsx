@@ -4,17 +4,19 @@ import {
   fetchCalendarMembers,
   removeCalendarMember,
   revokeCalendarMember,
-  updateCalendarMemberRole,
+  updateCalendarMemberPermissions,
 } from '../../lib/api';
 import type { CalendarMemberRecord } from '../../types/calendar';
 import { useToast } from '../ToastContext';
 
 interface FamilyMembersManagerProps {
+  calendarId: string;
   onChanged?: () => void;
   onGoToInvitations: () => void;
 }
 
 export function FamilyMembersManager({
+  calendarId,
   onChanged,
   onGoToInvitations,
 }: FamilyMembersManagerProps) {
@@ -26,7 +28,7 @@ export function FamilyMembersManager({
   const loadMembers = async () => {
     setLoading(true);
     try {
-      const res = await fetchCalendarMembers();
+      const res = await fetchCalendarMembers(calendarId);
       setMembers(res.members);
     } catch (err) {
       notify((err as Error).message, 'error');
@@ -37,7 +39,7 @@ export function FamilyMembersManager({
 
   useEffect(() => {
     void loadMembers();
-  }, []);
+  }, [calendarId]);
 
   const handleRevoke = async (member: CalendarMemberRecord) => {
     const ok = await confirm({
@@ -49,7 +51,7 @@ export function FamilyMembersManager({
     if (!ok) return;
 
     try {
-      await revokeCalendarMember(member.id);
+      await revokeCalendarMember(member.id, calendarId);
       setMembers((prev) =>
         prev.map((m) =>
           m.id === member.id
@@ -74,7 +76,7 @@ export function FamilyMembersManager({
     if (!ok) return;
 
     try {
-      await removeCalendarMember(member.id);
+      await removeCalendarMember(member.id, calendarId);
       setMembers((prev) => prev.filter((m) => m.id !== member.id));
       onChanged?.();
       notify('Family member removed.', 'success');
@@ -85,14 +87,57 @@ export function FamilyMembersManager({
 
   const handleRoleChange = async (
     member: CalendarMemberRecord,
-    nextRole: 'parent' | 'family_member'
+    nextRole: 'parent' | 'editor' | 'family_member'
   ) => {
     try {
-      await updateCalendarMemberRole(member.id, nextRole);
+      await updateCalendarMemberPermissions(
+        member.id,
+        {
+          role: nextRole,
+          can_customize_theme:
+            nextRole === 'family_member' ? false : Boolean(member.can_customize_theme),
+        },
+        calendarId
+      );
       setMembers((prev) =>
-        prev.map((m) => (m.id === member.id ? { ...m, role: nextRole } : m))
+        prev.map((m) =>
+          m.id === member.id
+            ? {
+                ...m,
+                role: nextRole,
+                can_customize_theme:
+                  nextRole === 'family_member' ? false : Boolean(m.can_customize_theme),
+              }
+            : m
+        )
       );
       notify(`Updated role to ${nextRole.replace('_', ' ')}.`, 'success');
+    } catch (err) {
+      notify((err as Error).message, 'error');
+    }
+  };
+
+  const handleToggleCustomizeTheme = async (
+    member: CalendarMemberRecord,
+    canCustomize: boolean
+  ) => {
+    try {
+      await updateCalendarMemberPermissions(
+        member.id,
+        { can_customize_theme: canCustomize },
+        calendarId
+      );
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.id === member.id ? { ...m, can_customize_theme: canCustomize } : m
+        )
+      );
+      notify(
+        canCustomize
+          ? `Granted theme customization permission to ${member.member_name || 'member'}.`
+          : `Restricted theme customization for ${member.member_name || 'member'}.`,
+        'success'
+      );
     } catch (err) {
       notify((err as Error).message, 'error');
     }
@@ -105,12 +150,12 @@ export function FamilyMembersManager({
     <div className="space-y-6 max-w-5xl">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#E8DED0]">
         <div>
-          <p className="text-xs font-medium text-[#A98B68]">Role &amp; Session Governance</p>
+          <p className="text-xs font-medium text-[#A98B68]">Role &amp; Theme Permissions</p>
           <h1 className="mt-1 font-serif-display text-3xl sm:text-4xl font-medium text-[#51483F]">
             Family Members
           </h1>
           <p className="mt-1 text-sm text-[#7B7065]">
-            View invited relatives, monitor last access timestamps, and revoke access instantly.
+            Assign Editor or Parent roles, control Design &amp; Themes customization access, and revoke sessions anytime.
           </p>
         </div>
 
@@ -183,21 +228,39 @@ export function FamilyMembersManager({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                 {member.user_id && member.role !== 'admin' && (
-                  <select
-                    value={member.role}
-                    onChange={(e) =>
-                      handleRoleChange(
-                        member,
-                        e.target.value as 'parent' | 'family_member'
-                      )
-                    }
-                    className="min-h-[38px] px-3 py-1 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs font-medium text-[#51483F]"
-                  >
-                    <option value="family_member">Family Member</option>
-                    <option value="parent">Parent</option>
-                  </select>
+                  <>
+                    <select
+                      aria-label={`Role for ${member.member_name || 'member'}`}
+                      value={member.role}
+                      onChange={(e) =>
+                        handleRoleChange(
+                          member,
+                          e.target.value as 'parent' | 'editor' | 'family_member'
+                        )
+                      }
+                      className="min-h-[38px] px-3 py-1 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs font-medium text-[#51483F]"
+                    >
+                      <option value="family_member">Family Member (Viewer)</option>
+                      <option value="editor">Editor</option>
+                      <option value="parent">Parent</option>
+                    </select>
+
+                    {member.role !== 'family_member' && (
+                      <label className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-xs text-[#51483F] flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(member.can_customize_theme)}
+                          onChange={(e) =>
+                            handleToggleCustomizeTheme(member, e.target.checked)
+                          }
+                          className="w-3.5 h-3.5 accent-[#C4A477]"
+                        />
+                        <span>Can Customize Theme</span>
+                      </label>
+                    )}
+                  </>
                 )}
 
                 {member.access_status === 'active' && (

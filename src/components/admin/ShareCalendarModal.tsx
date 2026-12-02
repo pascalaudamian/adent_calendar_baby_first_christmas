@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Copy, Check, Mail, MessageCircle, Sparkles, X } from 'lucide-react';
 import { createFamilyInvitation } from '../../lib/api';
-import { useOverlayBack } from '../../lib/overlayHistory';
 import type { FamilyInvitationRecord } from '../../types/calendar';
 import { useToast } from '../ToastContext';
 
 interface ShareCalendarModalProps {
   open: boolean;
+  calendarId: string;
   calendarTitle: string;
   babyName: string;
   onClose: () => void;
@@ -15,13 +15,13 @@ interface ShareCalendarModalProps {
 
 export function ShareCalendarModal({
   open,
+  calendarId,
   calendarTitle,
   babyName,
   onClose,
   onInvitationCreated,
 }: ShareCalendarModalProps) {
   const { notify } = useToast();
-  useOverlayBack('share-calendar-modal', open, onClose);
   const [invitedName, setInvitedName] = useState('');
   const [invitedEmail, setInvitedEmail] = useState('');
   const [expiresInDays, setExpiresInDays] = useState<number>(30);
@@ -43,12 +43,15 @@ export function ShareCalendarModal({
     setCreating(true);
     setCopied(false);
     try {
-      const res = await createFamilyInvitation({
-        invited_name: invitedName.trim() || 'Family & Friends',
-        invited_email: invitedEmail.trim(),
-        expires_in_days: expiresInDays > 0 ? expiresInDays : null,
-        max_uses: 10,
-      });
+      const res = await createFamilyInvitation(
+        {
+          invited_name: invitedName.trim() || 'Family & Friends',
+          invited_email: invitedEmail.trim(),
+          expires_in_days: expiresInDays > 0 ? expiresInDays : null,
+          max_uses: 10,
+        },
+        calendarId
+      );
       const url = `${window.location.origin}/invite/${encodeURIComponent(res.rawToken)}`;
       setGeneratedUrl(url);
       onInvitationCreated?.(res.invitation);
