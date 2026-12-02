@@ -218,6 +218,7 @@ export function FamilyInvitationsManager({
               <option value={5}>Up to 5 uses</option>
               <option value={10}>Up to 10 uses</option>
               <option value={25}>Up to 25 uses</option>
+              <option value={100}>Up to 100 uses</option>
             </select>
           </div>
         </div>
