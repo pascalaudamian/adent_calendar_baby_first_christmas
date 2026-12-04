@@ -189,6 +189,23 @@ export interface CalendarSummary {
   updated_at: string;
 }
 
+export type ImageVariantTier =
+  | 'thumb_320'
+  | 'small_640'
+  | 'mobile_1080'
+  | 'tablet_1440'
+  | 'desktop_1920';
+
+export interface SignedImageVariantUrls {
+  width: number;
+  height?: number;
+  avif_url?: string | null;
+  webp_url?: string | null;
+  fallback_url: string;
+}
+
+export type SignedImageVariantsMap = Partial<Record<ImageVariantTier, SignedImageVariantUrls>>;
+
 export interface CalendarDayAdmin {
   id: string;
   calendar_id: string;
@@ -199,6 +216,7 @@ export interface CalendarDayAdmin {
   file_hash: string | null;
   photo_url: string | null;
   thumbnail_url: string | null;
+  variants?: SignedImageVariantsMap | null;
   photo_title: string;
   message: string;
   caption: string;
@@ -216,6 +234,7 @@ export interface PublicCalendarDay {
   is_available: boolean; // unlocked AND published with content
   photo_url: string | null;
   thumbnail_url: string | null;
+  variants?: SignedImageVariantsMap | null;
   photo_title: string | null;
   message: string | null;
   caption: string | null;
@@ -272,7 +291,7 @@ export interface FamilyInvitationRecord {
   expires_at: string | null;
   accepted_at: string | null;
   revoked_at: string | null;
-  max_uses: number;
+  max_uses: number | null;
   use_count: number;
   last_used_at: string | null;
   created_at: string;
@@ -286,6 +305,8 @@ export interface InvitationPreviewResponse {
   baby_name: string;
   calendar_year: number;
   expires_at: string | null;
+  max_uses?: number | null;
+  is_unlimited?: boolean;
 }
 
 export interface CalendarMemberRecord {
@@ -295,6 +316,7 @@ export interface CalendarMemberRecord {
   invitation_id: string | null;
   member_name: string;
   member_email: string;
+  account_name?: string | null;
   role: UserRole;
   can_customize_theme?: boolean;
   access_status: MemberAccessStatus;
@@ -323,3 +345,67 @@ export interface AuthStatusResponse {
   user: UserProfile | null;
   authError?: string;
 }
+
+// -----------------------------------------------------------------------------
+// Global Appearance & Brand Studio Types (strictly isolated from calendar_settings)
+// -----------------------------------------------------------------------------
+export type GlobalThemeId = 'ruby-christmas' | 'nordic-festive' | 'candy-christmas';
+
+export interface GlobalColorTokens {
+  primary: string;
+  secondary: string;
+  accent: string;
+  highlight: string;
+  christmasGreen: string;
+  background: string;
+  surface: string;
+  text: string;
+  muted: string;
+  border: string;
+  success: string;
+  warning: string;
+  error: string;
+}
+
+export interface GlobalTypographySettings {
+  headingFont: FontChoice;
+  bodyFont: FontChoice;
+}
+
+export type GlobalButtonRadius = 'none' | 'sm' | 'md' | 'lg' | 'full';
+export type GlobalCardRadius = 'none' | 'md' | 'lg' | 'xl';
+export type GlobalBorderStyle = 'subtle' | 'crisp' | 'bold';
+export type GlobalShadowIntensity = 'none' | 'soft' | 'elevated';
+export type GlobalButtonStyle = 'solid' | 'soft' | 'outline';
+export type GlobalInterfaceDensity = 'compact' | 'comfortable' | 'spacious';
+
+export interface GlobalInterfaceSettings {
+  buttonRadius: GlobalButtonRadius;
+  cardRadius: GlobalCardRadius;
+  borderStyle: GlobalBorderStyle;
+  shadowIntensity: GlobalShadowIntensity;
+  buttonStyle: GlobalButtonStyle;
+  density: GlobalInterfaceDensity;
+}
+
+export interface GlobalAppearanceConfig {
+  id?: string;
+  active_theme_id: GlobalThemeId;
+  custom_color_tokens: GlobalColorTokens;
+  typography_settings: GlobalTypographySettings;
+  interface_settings: GlobalInterfaceSettings;
+  updated_by?: string | null;
+  updated_at?: string;
+}
+
+export interface GlobalAppearanceHistoryRecord {
+  id: string;
+  previous_theme_id: GlobalThemeId | null;
+  new_theme_id: GlobalThemeId;
+  previous_snapshot: GlobalAppearanceConfig;
+  new_snapshot: GlobalAppearanceConfig;
+  changed_by: string | null;
+  changed_by_email?: string | null;
+  changed_at: string;
+}
+
