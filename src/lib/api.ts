@@ -10,6 +10,9 @@ import type {
   DashboardStats,
   DayStatus,
   FamilyInvitationRecord,
+  GlobalAppearanceConfig,
+  GlobalAppearanceHistoryRecord,
+  GlobalThemeId,
   InvitationPreviewResponse,
   PublicCalendarResponse,
   ThemeId,
@@ -86,7 +89,10 @@ export function fetchInvitationPreview(token: string): Promise<InvitationPreview
   return apiFetch<InvitationPreviewResponse>(`/api/invite/${encodeURIComponent(token)}`);
 }
 
-export async function acceptInvitationToken(token: string): Promise<{
+export async function acceptInvitationToken(
+  token: string,
+  displayName?: string
+): Promise<{
   ok: boolean;
   token: string;
   calendarId: string;
@@ -99,7 +105,7 @@ export async function acceptInvitationToken(token: string): Promise<{
     invitedName: string;
   }>(`/api/invite/${encodeURIComponent(token)}/accept`, {
     method: 'POST',
-    body: JSON.stringify({}),
+    body: JSON.stringify({ displayName: displayName ?? '' }),
   });
   setFamilyToken(res.token);
   return res;
@@ -177,6 +183,7 @@ export async function signUpFamilyAccount(payload: {
   password: string;
   acceptedTerms: boolean;
   inviteToken?: string;
+  deferInviteAccept?: boolean;
 }): Promise<{
   token: string | null;
   user: UserProfile;
@@ -493,7 +500,7 @@ export function createFamilyInvitation(
     invited_name?: string;
     invited_email?: string;
     expires_in_days?: number | null;
-    max_uses?: number;
+    max_uses?: number | null;
   },
   calendarId?: string
 ): Promise<{ invitation: FamilyInvitationRecord; rawToken: string }> {
@@ -570,3 +577,71 @@ export function removeCalendarMember(
     method: 'DELETE',
   });
 }
+
+// -----------------------------------------------------------------------------
+// Global Appearance & Brand Studio APIs
+// -----------------------------------------------------------------------------
+export function fetchGlobalAppearance(): Promise<{
+  appearance: GlobalAppearanceConfig;
+  hasPrevious: boolean;
+}> {
+  return apiFetch('/api/global-appearance');
+}
+
+export function fetchAdminGlobalAppearance(): Promise<{
+  appearance: GlobalAppearanceConfig;
+  history: GlobalAppearanceHistoryRecord[];
+  hasPrevious: boolean;
+}> {
+  return apiFetch('/api/admin/global-appearance');
+}
+
+export function updateAdminGlobalAppearance(
+  payload: Partial<GlobalAppearanceConfig>
+): Promise<{
+  appearance: GlobalAppearanceConfig;
+  history: GlobalAppearanceHistoryRecord[];
+  hasPrevious: boolean;
+}> {
+  return apiFetch('/api/admin/global-appearance', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function applyGlobalAppearanceTheme(themeId: GlobalThemeId): Promise<{
+  appearance: GlobalAppearanceConfig;
+  history: GlobalAppearanceHistoryRecord[];
+  hasPrevious: boolean;
+}> {
+  return apiFetch('/api/admin/global-appearance/apply-theme', {
+    method: 'POST',
+    body: JSON.stringify({ theme_id: themeId }),
+  });
+}
+
+export function restorePreviousGlobalAppearance(): Promise<{
+  appearance: GlobalAppearanceConfig;
+  history: GlobalAppearanceHistoryRecord[];
+  hasPrevious: boolean;
+}> {
+  return apiFetch('/api/admin/global-appearance/restore-previous', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function resetGlobalAppearance(
+  scope: 'theme' | 'all',
+  themeId?: GlobalThemeId
+): Promise<{
+  appearance: GlobalAppearanceConfig;
+  history: GlobalAppearanceHistoryRecord[];
+  hasPrevious: boolean;
+}> {
+  return apiFetch('/api/admin/global-appearance/reset', {
+    method: 'POST',
+    body: JSON.stringify({ scope, theme_id: themeId }),
+  });
+}
+
