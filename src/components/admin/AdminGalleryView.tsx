@@ -1,6 +1,8 @@
-import { Trash2, Edit3, Images, Maximize2 } from 'lucide-react';
-import type { CalendarDayAdmin } from '../../types/calendar';
 import { useState } from 'react';
+import { Trash2, Edit3, Images, Maximize2, X } from 'lucide-react';
+import type { CalendarDayAdmin } from '../../types/calendar';
+import { ResponsivePicture } from '../ResponsivePicture';
+import { useOverlayBack } from '../../lib/overlayHistory';
 
 interface AdminGalleryViewProps {
   days: CalendarDayAdmin[];
@@ -15,8 +17,12 @@ export function AdminGalleryView({
   onDeletePhoto,
   onGoToUpload,
 }: AdminGalleryViewProps) {
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
-  const photos = days.filter((d) => Boolean(d.storage_path && (d.thumbnail_url || d.photo_url)));
+  const [lightboxDay, setLightboxDay] = useState<CalendarDayAdmin | null>(null);
+  useOverlayBack('admin-gallery-lightbox', Boolean(lightboxDay), () => setLightboxDay(null));
+
+  const photos = days.filter((d) =>
+    Boolean(d.storage_path && (d.thumbnail_url || d.photo_url || d.variants))
+  );
 
   return (
     <div className="space-y-6">
@@ -63,18 +69,22 @@ export function AdminGalleryView({
             >
               <div>
                 <div className="relative aspect-[4/3] rounded-xl overflow-hidden bg-[#FAF8F3] group">
-                  <img
-                    src={day.thumbnail_url || day.photo_url || ''}
+                  <ResponsivePicture
+                    variants={day.variants}
+                    photoUrl={day.photo_url}
+                    thumbnailUrl={day.thumbnail_url}
+                    context="grid"
+                    loading="lazy"
                     alt={day.photo_title || `Day ${day.day_number}`}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
+                    className="block w-full h-full"
+                    imgClassName="w-full h-full object-cover"
                   />
-                  {day.photo_url && (
+                  {(day.photo_url || day.variants) && (
                     <button
                       type="button"
-                      onClick={() => setLightboxUrl(day.photo_url)}
+                      onClick={() => setLightboxDay(day)}
                       aria-label={`Preview Day ${day.day_number} photograph`}
-                      className="absolute top-2.5 right-2.5 min-h-[36px] min-w-[36px] rounded-lg bg-white/90 text-[#51483F] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-xs"
+                      className="absolute top-2.5 right-2.5 min-h-[38px] min-w-[38px] rounded-lg bg-white/90 text-[#51483F] flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shadow-xs"
                     >
                       <Maximize2 className="w-4 h-4" />
                     </button>
@@ -117,17 +127,32 @@ export function AdminGalleryView({
         </div>
       )}
 
-      {lightboxUrl && (
+      {lightboxDay && (
         <div
-          className="fixed inset-0 z-50 bg-[#1B1714]/90 flex items-center justify-center p-4"
-          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 z-50 bg-[#1B1714]/92 flex items-center justify-center p-4 pb-safe"
+          onClick={() => setLightboxDay(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Day ${lightboxDay.day_number} full size preview`}
         >
-          <img
-            src={lightboxUrl}
-            alt="Full size preview"
-            referrerPolicy="no-referrer"
-            className="max-h-[88vh] max-w-[92vw] object-contain rounded-xl"
-          />
+          <button
+            type="button"
+            onClick={() => setLightboxDay(null)}
+            aria-label="Close full size preview"
+            className="absolute top-4 right-4 min-h-[48px] min-w-[48px] rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <div onClick={(e) => e.stopPropagation()} className="max-h-[88dvh] max-w-[94vw]">
+            <ResponsivePicture
+              variants={lightboxDay.variants}
+              photoUrl={lightboxDay.photo_url}
+              thumbnailUrl={lightboxDay.thumbnail_url}
+              context="fullscreen"
+              alt={lightboxDay.photo_title || `Day ${lightboxDay.day_number} full size preview`}
+              imgClassName="max-h-[88dvh] max-w-[94vw] w-auto h-auto object-contain rounded-xl shadow-2xl"
+            />
+          </div>
         </div>
       )}
     </div>

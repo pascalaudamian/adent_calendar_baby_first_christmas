@@ -10,6 +10,7 @@ import {
 import { useToast } from '../ToastContext';
 
 interface DailyContentEditorProps {
+  calendarId: string;
   day: CalendarDayAdmin;
   onBack: () => void;
   onSaved: (updated: CalendarDayAdmin) => void;
@@ -17,7 +18,12 @@ interface DailyContentEditorProps {
 
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorProps) {
+export function DailyContentEditor({
+  calendarId,
+  day,
+  onBack,
+  onSaved,
+}: DailyContentEditorProps) {
   const { notify, confirm } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -66,7 +72,8 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
               status: targetStatus,
               allowDuplicate,
             },
-            (pct) => setUploadProgress(pct)
+            (pct) => setUploadProgress(pct),
+            calendarId
           );
 
         try {
@@ -95,13 +102,17 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
       }
 
       // Persist text/date/status fields
-      const updatedRes = await updateAdminDay(currentDay.day_number, {
-        photo_title: photoTitle,
-        message,
-        caption,
-        scheduled_date: scheduledDate,
-        status: targetStatus,
-      });
+      const updatedRes = await updateAdminDay(
+        currentDay.day_number,
+        {
+          photo_title: photoTitle,
+          message,
+          caption,
+          scheduled_date: scheduledDate,
+          status: targetStatus,
+        },
+        calendarId
+      );
       latest = updatedRes.day;
       setCurrentDay(latest);
       setStatus(latest.status);
@@ -144,7 +155,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
 
     setSaving(true);
     try {
-      const res = await deleteAdminDayPhoto(currentDay.day_number);
+      const res = await deleteAdminDayPhoto(currentDay.day_number, calendarId);
       setCurrentDay(res.day);
       setStatus(res.day.status);
       onSaved(res.day);
@@ -167,7 +178,7 @@ export function DailyContentEditor({ day, onBack, onSaved }: DailyContentEditorP
 
     setSaving(true);
     try {
-      const res = await resetAdminDay(currentDay.day_number);
+      const res = await resetAdminDay(currentDay.day_number, calendarId);
       setCurrentDay(res.day);
       setPhotoTitle('');
       setMessage('');

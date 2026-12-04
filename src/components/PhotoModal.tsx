@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, X, Image as ImageIcon } from 'lucide-react';
-import type { PublicCalendarDay } from '../types/calendar';
+import type { CalendarThemeConfig, PublicCalendarDay } from '../types/calendar';
+import {
+  FONT_FAMILY_MAP,
+  buildDefaultThemeConfig,
+  getButtonRadiusPx,
+  getPhotoFrameStyles,
+} from '../lib/themes';
 
 interface PhotoModalProps {
   day: PublicCalendarDay | null;
@@ -9,6 +15,7 @@ interface PhotoModalProps {
   babyName?: string;
   onClose: () => void;
   onNavigateDay: (day: PublicCalendarDay) => void;
+  theme?: CalendarThemeConfig;
 }
 
 function formatLongDate(dateStr: string): string {
@@ -29,6 +36,7 @@ export function PhotoModal({
   babyName,
   onClose,
   onNavigateDay,
+  theme,
 }: PhotoModalProps) {
   const [isUnwrapping, setIsUnwrapping] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
@@ -68,6 +76,16 @@ export function PhotoModal({
 
   if (!day) return null;
 
+  const resolvedTheme = theme || buildDefaultThemeConfig('elegant-christmas');
+  const isDark = Boolean(resolvedTheme.custom_design_settings?.isDark);
+  const typo = resolvedTheme.typography_settings;
+  const tile = resolvedTheme.tile_settings;
+  const titleFont = FONT_FAMILY_MAP[typo.titleFont];
+  const numberFont = FONT_FAMILY_MAP[typo.numberFont];
+  const surfaceBg = isDark ? '#10231C' : resolvedTheme.background_color || '#FAF8F3';
+  const frameStyles = getPhotoFrameStyles(tile.photoFrameStyle, tile, typo.accentColor, isDark);
+  const buttonRadius = getButtonRadiusPx(tile.buttonStyle);
+
   const currentIdx = availableDays.findIndex((d) => d.day_number === day.day_number);
   const prevDay = currentIdx > 0 ? availableDays[currentIdx - 1] : null;
   const nextDay =
@@ -97,7 +115,7 @@ export function PhotoModal({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.2 }}
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#51483F]/65 backdrop-blur-sm p-0 sm:p-6"
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-sm p-0 sm:p-6"
         onClick={onClose}
         role="dialog"
         aria-modal="true"
@@ -106,7 +124,7 @@ export function PhotoModal({
         {/* Fullscreen Lightbox View */}
         {fullscreen && day.photo_url ? (
           <div
-            className="fixed inset-0 z-60 h-[100dvh] w-screen bg-[#1B1714]/95 flex flex-col items-center justify-center p-4"
+            className="fixed inset-0 z-60 h-[100dvh] w-screen bg-[#111111]/95 flex flex-col items-center justify-center p-4"
             onClick={(e) => {
               e.stopPropagation();
               setFullscreen(false);
@@ -144,11 +162,19 @@ export function PhotoModal({
             onClick={(e) => e.stopPropagation()}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
-            className="relative w-full max-w-2xl max-h-[92dvh] flex flex-col bg-[#FAF8F3] border-t sm:border border-[#E8DED0] rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden"
+            className="relative w-full max-w-2xl max-h-[92dvh] flex flex-col border-t sm:border rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden"
+            style={{ backgroundColor: surfaceBg, borderColor: tile.borderColor }}
           >
             {/* Mobile Sheet Grab Indicator */}
-            <div className="sm:hidden pt-2.5 pb-1 flex justify-center bg-white/75 shrink-0">
-              <span className="w-10 h-1 rounded-full bg-[#E8DED0]" aria-hidden="true" />
+            <div
+              className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0"
+              style={{ backgroundColor: tile.cardBg }}
+            >
+              <span
+                className="w-10 h-1 rounded-full"
+                style={{ backgroundColor: tile.borderColor }}
+                aria-hidden="true"
+              />
             </div>
 
             {/* Door Unwrapping Animation Overlay */}
@@ -158,18 +184,26 @@ export function PhotoModal({
                   initial={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.35 }}
-                  className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#FAF8F3]"
+                  className="absolute inset-0 z-30 flex flex-col items-center justify-center"
+                  style={{ backgroundColor: surfaceBg }}
                 >
                   <motion.div
                     initial={{ scale: 0.85, rotateY: 0 }}
                     animate={{ scale: 1.05, rotateY: -75, opacity: 0 }}
                     transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                    className="w-36 h-48 sm:w-40 sm:h-52 rounded-2xl bg-white border border-[#C4A477] shadow-lg flex flex-col items-center justify-center"
+                    className="w-36 h-48 sm:w-40 sm:h-52 rounded-2xl border shadow-lg flex flex-col items-center justify-center"
+                    style={{ backgroundColor: tile.cardBg, borderColor: typo.accentColor }}
                   >
-                    <span className="font-serif-display text-5xl text-[#C4A477]">
+                    <span
+                      className="text-5xl"
+                      style={{ fontFamily: numberFont, color: typo.accentColor }}
+                    >
                       {String(day.day_number).padStart(2, '0')}
                     </span>
-                    <span className="mt-2 font-handwritten text-xl text-[#A98B68]">
+                    <span
+                      className="mt-2 font-handwritten text-xl"
+                      style={{ color: typo.accentColor }}
+                    >
                       Opening...
                     </span>
                   </motion.div>
@@ -178,9 +212,12 @@ export function PhotoModal({
             </AnimatePresence>
 
             {/* Sticky Modal Header */}
-            <div className="flex items-center justify-between px-4 sm:px-7 py-3 sm:py-4 border-b border-[#E8DED0] bg-white/75 shrink-0">
-              <div className="flex items-center gap-2 text-xs sm:text-sm text-[#7B7065]">
-                <span className="font-medium text-[#A98B68]">
+            <div
+              className="flex items-center justify-between px-4 sm:px-7 py-3 sm:py-4 border-b shrink-0"
+              style={{ backgroundColor: tile.cardBg, borderColor: tile.borderColor }}
+            >
+              <div className="flex items-center gap-2 text-xs sm:text-sm" style={{ color: typo.subtitleColor }}>
+                <span className="font-medium" style={{ color: typo.accentColor }}>
                   Day {String(day.day_number).padStart(2, '0')}
                 </span>
                 <span aria-hidden="true">·</span>
@@ -193,7 +230,8 @@ export function PhotoModal({
                     type="button"
                     onClick={() => setFullscreen(true)}
                     aria-label="View photo in fullscreen"
-                    className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-[#51483F] hover:bg-[#E8DED0]/50 transition-colors"
+                    className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center transition-colors"
+                    style={{ color: typo.titleColor }}
                   >
                     <Maximize2 className="w-4 h-4" />
                   </button>
@@ -202,21 +240,38 @@ export function PhotoModal({
                   type="button"
                   onClick={onClose}
                   aria-label="Close memory modal"
-                  className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-[#51483F] hover:bg-[#E8DED0]/50 transition-colors"
+                  className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center transition-colors"
+                  style={{ color: typo.titleColor }}
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
 
-            {/* Scrollable Polaroid & Message Body */}
+            {/* Scrollable Framed Photo & Message Body */}
             <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-8">
-              <div className="bg-white p-3 sm:p-5 pb-5 sm:pb-8 rounded-2xl border border-[#E8DED0] shadow-[0_14px_34px_-16px_rgba(81,72,63,0.22)]">
-                <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-[#F4EFE6]">
+              <div
+                style={{
+                  ...frameStyles.containerStyle,
+                  boxShadow:
+                    frameStyles.containerStyle.boxShadow ||
+                    '0 14px 34px -16px rgba(0, 0, 0, 0.25)',
+                }}
+              >
+                <div
+                  className="relative aspect-[4/3] w-full overflow-hidden"
+                  style={{
+                    borderRadius: frameStyles.imageRadius,
+                    backgroundColor: tile.lockedBg,
+                  }}
+                >
                   {day.photo_url && !imgError ? (
                     <>
                       {!imgLoaded && (
-                        <div className="absolute inset-0 bg-[#E8DED0]/40 animate-pulse" />
+                        <div
+                          className="absolute inset-0 animate-pulse opacity-60"
+                          style={{ backgroundColor: tile.lockedBg }}
+                        />
                       )}
                       <img
                         src={day.photo_url}
@@ -231,19 +286,25 @@ export function PhotoModal({
                       />
                     </>
                   ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-[#7B7065] p-6 text-center">
-                      <ImageIcon className="w-8 h-8 text-[#C4A477] mb-2" />
+                    <div
+                      className="w-full h-full flex flex-col items-center justify-center p-6 text-center"
+                      style={{ color: typo.subtitleColor }}
+                    >
+                      <ImageIcon className="w-8 h-8 mb-2" style={{ color: typo.accentColor }} />
                       <p className="text-sm">Photograph unavailable</p>
                     </div>
                   )}
                 </div>
 
-                {/* Handwritten Polaroid Footnote */}
+                {/* Handwritten Footnote */}
                 <div className="mt-3.5 sm:mt-5 flex flex-col sm:flex-row sm:items-baseline justify-between gap-0.5 sm:gap-2 px-1">
-                  <p className="font-handwritten text-2xl sm:text-3xl text-[#51483F]">
+                  <p
+                    className="font-handwritten text-2xl sm:text-3xl"
+                    style={{ color: typo.titleColor }}
+                  >
                     {day.photo_title || `Moment ${day.day_number}`}
                   </p>
-                  <p className="font-handwritten text-lg text-[#A98B68]">
+                  <p className="font-handwritten text-lg" style={{ color: typo.accentColor }}>
                     {day.caption || (babyName ? `${babyName}'s 1st Christmas` : 'December keepsake')}
                   </p>
                 </div>
@@ -252,7 +313,10 @@ export function PhotoModal({
               {/* Personalized Message */}
               {day.message && (
                 <div className="mt-5 sm:mt-6 text-center max-w-lg mx-auto px-1">
-                  <p className="font-serif-display text-xl sm:text-2xl italic text-[#51483F] leading-relaxed">
+                  <p
+                    className="text-xl sm:text-2xl italic leading-relaxed"
+                    style={{ fontFamily: titleFont, color: typo.titleColor }}
+                  >
                     &ldquo;{day.message}&rdquo;
                   </p>
                 </div>
@@ -260,18 +324,27 @@ export function PhotoModal({
             </div>
 
             {/* Sticky Thumb-Zone Footer Navigation */}
-            <div className="px-4 sm:px-8 py-3.5 border-t border-[#E8DED0] bg-[#FAF8F3] flex items-center justify-between gap-3 shrink-0 pb-safe sm:pb-4">
+            <div
+              className="px-4 sm:px-8 py-3.5 border-t flex items-center justify-between gap-3 shrink-0 pb-safe sm:pb-4"
+              style={{ backgroundColor: surfaceBg, borderColor: tile.borderColor }}
+            >
               <button
                 type="button"
                 disabled={!prevDay}
                 onClick={() => prevDay && onNavigateDay(prevDay)}
-                className="min-h-[46px] px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-1.5 border border-[#E8DED0] bg-white text-[#51483F] hover:border-[#C4A477] disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                className="min-h-[46px] px-4 py-2 text-sm font-medium flex items-center gap-1.5 border disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                style={{
+                  borderRadius: buttonRadius,
+                  backgroundColor: tile.cardBg,
+                  borderColor: tile.borderColor,
+                  color: typo.titleColor,
+                }}
               >
                 <ChevronLeft className="w-4 h-4" />
                 <span>{prevDay ? `Day ${prevDay.day_number}` : 'Prev'}</span>
               </button>
 
-              <span className="text-xs text-[#7B7065] tabular-nums text-center">
+              <span className="text-xs tabular-nums text-center" style={{ color: typo.subtitleColor }}>
                 {currentIdx >= 0 ? `${currentIdx + 1} / ${availableDays.length}` : ''}
               </span>
 
@@ -279,7 +352,13 @@ export function PhotoModal({
                 type="button"
                 disabled={!nextDay}
                 onClick={() => nextDay && onNavigateDay(nextDay)}
-                className="min-h-[46px] px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-1.5 border border-[#E8DED0] bg-white text-[#51483F] hover:border-[#C4A477] disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                className="min-h-[46px] px-4 py-2 text-sm font-medium flex items-center gap-1.5 border disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                style={{
+                  borderRadius: buttonRadius,
+                  backgroundColor: tile.cardBg,
+                  borderColor: tile.borderColor,
+                  color: typo.titleColor,
+                }}
               >
                 <span>{nextDay ? `Day ${nextDay.day_number}` : 'Next'}</span>
                 <ChevronRight className="w-4 h-4" />

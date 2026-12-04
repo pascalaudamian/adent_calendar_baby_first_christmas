@@ -36,6 +36,11 @@ export function AccountSettingsPanel({
   } | null>(null);
 
   useEffect(() => {
+    setFullName(user.full_name || '');
+    setEmail(user.email || '');
+  }, [user.full_name, user.email]);
+
+  useEffect(() => {
     fetchAccountDetails()
       .then((res) => {
         setSessionInfo(res.sessionInfo);

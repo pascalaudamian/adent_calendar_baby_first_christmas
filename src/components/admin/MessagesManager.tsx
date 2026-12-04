@@ -1,15 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import type { CalendarDayAdmin } from '../../types/calendar';
 import { updateAdminDay } from '../../lib/api';
 import { useToast } from '../ToastContext';
 
 interface MessagesManagerProps {
+  calendarId: string;
   days: CalendarDayAdmin[];
   onDayUpdated: (day: CalendarDayAdmin) => void;
 }
 
-export function MessagesManager({ days, onDayUpdated }: MessagesManagerProps) {
+export function MessagesManager({ calendarId, days, onDayUpdated }: MessagesManagerProps) {
   const { notify } = useToast();
   const [drafts, setDrafts] = useState<Record<number, { title: string; message: string; caption: string }>>(() => {
     const initial: Record<number, { title: string; message: string; caption: string }> = {};
@@ -23,6 +24,18 @@ export function MessagesManager({ days, onDayUpdated }: MessagesManagerProps) {
     return initial;
   });
   const [savingDay, setSavingDay] = useState<number | null>(null);
+
+  useEffect(() => {
+    const initial: Record<number, { title: string; message: string; caption: string }> = {};
+    for (const d of days) {
+      initial[d.day_number] = {
+        title: d.photo_title || '',
+        message: d.message || '',
+        caption: d.caption || '',
+      };
+    }
+    setDrafts(initial);
+  }, [calendarId, days]);
 
   const handleFieldChange = (
     dayNumber: number,
@@ -45,12 +58,16 @@ export function MessagesManager({ days, onDayUpdated }: MessagesManagerProps) {
     try {
       const nextStatus =
         day.status === 'empty' && entry.message.trim() ? 'draft' : day.status;
-      const res = await updateAdminDay(day.day_number, {
-        photo_title: entry.title,
-        message: entry.message,
-        caption: entry.caption,
-        status: nextStatus,
-      });
+      const res = await updateAdminDay(
+        day.day_number,
+        {
+          photo_title: entry.title,
+          message: entry.message,
+          caption: entry.caption,
+          status: nextStatus,
+        },
+        calendarId
+      );
       onDayUpdated(res.day);
       notify(`Day ${day.day_number} message saved.`, 'success');
     } catch (err) {

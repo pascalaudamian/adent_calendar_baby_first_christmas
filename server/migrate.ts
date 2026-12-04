@@ -31,7 +31,7 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
   const client = new Client({
     connectionString: connStr,
     ssl: { rejectUnauthorized: false },
-    connectionTimeoutMillis: 8000,
+    connectionTimeoutMillis: 4000,
   });
 
   try {
@@ -43,13 +43,15 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
       invitations_tbl: string | null;
       members_tbl: string | null;
       activity_tbl: string | null;
+      calendar_settings_tbl: string | null;
     }>(`
       SELECT
         to_regclass('public.calendars')::text AS calendars_tbl,
         to_regclass('public.public_calendar_view')::text AS calendar_view,
         to_regclass('public.family_invitations')::text AS invitations_tbl,
         to_regclass('public.calendar_members')::text AS members_tbl,
-        to_regclass('public.activity_logs')::text AS activity_tbl
+        to_regclass('public.activity_logs')::text AS activity_tbl,
+        to_regclass('public.calendar_settings')::text AS calendar_settings_tbl
     `);
 
     const row = check.rows[0];
@@ -78,6 +80,21 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
         await client.query(sql);
         await client.query(`NOTIFY pgrst, 'reload schema';`);
         console.log('Supabase auth, invitations & RBAC migration (005) applied.');
+      }
+    }
+
+    if (!row?.calendar_settings_tbl) {
+      const m006 = path.resolve(
+        process.cwd(),
+        'supabase',
+        'migrations',
+        '006_themes_and_backgrounds.sql'
+      );
+      if (fs.existsSync(m006)) {
+        const sql = fs.readFileSync(m006, 'utf8');
+        await client.query(sql);
+        await client.query(`NOTIFY pgrst, 'reload schema';`);
+        console.log('Supabase themes & backgrounds migration (006) applied.');
       }
     }
   } catch (err) {

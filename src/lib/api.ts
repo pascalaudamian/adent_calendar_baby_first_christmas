@@ -5,11 +5,14 @@ import type {
   CalendarDayAdmin,
   CalendarMemberRecord,
   CalendarSettings,
+  CalendarSummary,
+  CalendarThemeConfig,
   DashboardStats,
   DayStatus,
   FamilyInvitationRecord,
   InvitationPreviewResponse,
   PublicCalendarResponse,
+  ThemeId,
   UserProfile,
 } from '../types/calendar';
 
@@ -30,6 +33,12 @@ export function setFamilyToken(token: string | null): void {
 
 export function getFamilyToken(): string | null {
   return familyTokenInMemory;
+}
+
+function withCalendarId(path: string, calendarId?: string): string {
+  if (!calendarId) return path;
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}calendarId=${encodeURIComponent(calendarId)}`;
 }
 
 async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
@@ -69,8 +78,8 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
 // -----------------------------------------------------------------------------
 // Private Calendar & Invitation Access APIs
 // -----------------------------------------------------------------------------
-export function fetchPublicCalendar(): Promise<PublicCalendarResponse> {
-  return apiFetch<PublicCalendarResponse>('/api/public/calendar');
+export function fetchPublicCalendar(calendarId?: string): Promise<PublicCalendarResponse> {
+  return apiFetch<PublicCalendarResponse>(withCalendarId('/api/public/calendar', calendarId));
 }
 
 export function fetchInvitationPreview(token: string): Promise<InvitationPreviewResponse> {
@@ -96,10 +105,13 @@ export async function acceptInvitationToken(token: string): Promise<{
   return res;
 }
 
-export async function unlockWithFamilyPassword(password: string): Promise<string> {
+export async function unlockWithFamilyPassword(
+  password: string,
+  calendarId?: string
+): Promise<string> {
   const res = await apiFetch<{ token: string }>('/api/family/unlock', {
     method: 'POST',
-    body: JSON.stringify({ password }),
+    body: JSON.stringify({ password, calendarId }),
   });
   setFamilyToken(res.token);
   return res.token;
@@ -112,6 +124,31 @@ export async function verifyFamilyInvite(inviteToken: string): Promise<string> {
   });
   setFamilyToken(res.token);
   return res.token;
+}
+
+// -----------------------------------------------------------------------------
+// Multi-Calendar Listing & Creation
+// -----------------------------------------------------------------------------
+export function fetchCalendars(): Promise<{ calendars: CalendarSummary[] }> {
+  return apiFetch('/api/calendars');
+}
+
+export function createCalendar(payload: {
+  calendar_title: string;
+  baby_name?: string;
+  calendar_year?: number;
+  start_date?: string;
+  end_date?: string;
+  timezone?: string;
+  total_days?: number;
+  hero_title?: string;
+  hero_subtitle?: string;
+  theme_id?: ThemeId;
+}): Promise<{ calendar: CalendarSettings; theme: CalendarThemeConfig }> {
+  return apiFetch('/api/calendars', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 // -----------------------------------------------------------------------------
@@ -156,6 +193,18 @@ export async function signUpFamilyAccount(payload: {
     body: JSON.stringify(payload),
   });
   if (res.token) setAdminToken(res.token);
+  return res;
+}
+
+export async function syncSupabaseSessionCookie(
+  accessToken: string,
+  rememberMe = true
+): Promise<{ token: string; user: UserProfile }> {
+  const res = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/session', {
+    method: 'POST',
+    body: JSON.stringify({ accessToken, rememberMe }),
+  });
+  setAdminToken(res.token);
   return res;
 }
 
@@ -214,14 +263,16 @@ export async function updateAccountProfile(payload: {
 // -----------------------------------------------------------------------------
 // Admin Management APIs
 // -----------------------------------------------------------------------------
-export function fetchAdminOverview(): Promise<{
+export function fetchAdminOverview(calendarId?: string): Promise<{
   stats: DashboardStats;
   settings: CalendarSettings;
   days: CalendarDayAdmin[];
   recentActivity: ActivityLogRecord[];
+  theme?: CalendarThemeConfig;
+  canCustomizeTheme?: boolean;
   serverToday: string;
 }> {
-  return apiFetch('/api/admin/overview');
+  return apiFetch(withCalendarId('/api/admin/overview', calendarId));
 }
 
 export function updateAdminDay(
@@ -232,22 +283,29 @@ export function updateAdminDay(
     caption?: string;
     scheduled_date?: string;
     status?: DayStatus;
-  }
+  },
+  calendarId?: string
 ): Promise<{ day: CalendarDayAdmin }> {
-  return apiFetch(`/api/admin/days/${dayNumber}`, {
+  return apiFetch(withCalendarId(`/api/admin/days/${dayNumber}`, calendarId), {
     method: 'PUT',
     body: JSON.stringify(payload),
   });
 }
 
-export function deleteAdminDayPhoto(dayNumber: number): Promise<{ day: CalendarDayAdmin }> {
-  return apiFetch(`/api/admin/days/${dayNumber}/photo`, {
+export function deleteAdminDayPhoto(
+  dayNumber: number,
+  calendarId?: string
+): Promise<{ day: CalendarDayAdmin }> {
+  return apiFetch(withCalendarId(`/api/admin/days/${dayNumber}/photo`, calendarId), {
     method: 'DELETE',
   });
 }
 
-export function resetAdminDay(dayNumber: number): Promise<{ day: CalendarDayAdmin }> {
-  return apiFetch(`/api/admin/days/${dayNumber}`, {
+export function resetAdminDay(
+  dayNumber: number,
+  calendarId?: string
+): Promise<{ day: CalendarDayAdmin }> {
+  return apiFetch(withCalendarId(`/api/admin/days/${dayNumber}`, calendarId), {
     method: 'DELETE',
   });
 }
@@ -262,7 +320,8 @@ export function uploadAdminDayPhoto(
     status?: DayStatus;
     allowDuplicate?: boolean;
   },
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  calendarId?: string
 ): Promise<{ day: CalendarDayAdmin; duplicateOfDay: number | null }> {
   return new Promise((resolve, reject) => {
     const formData = new FormData();
@@ -274,7 +333,7 @@ export function uploadAdminDayPhoto(
     if (metadata.allowDuplicate) formData.append('allowDuplicate', 'true');
 
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/admin/days/${dayNumber}/photo`);
+    xhr.open('POST', withCalendarId(`/api/admin/days/${dayNumber}/photo`, calendarId));
     xhr.withCredentials = true;
     xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
     if (adminTokenInMemory) {
@@ -313,69 +372,169 @@ export function uploadAdminDayPhoto(
   });
 }
 
-export function updateAdminSettings(payload: {
-  baby_name?: string;
-  calendar_title?: string;
-  calendar_year?: number;
-  start_date?: string;
-  end_date?: string;
-  timezone?: string;
-  total_days?: number;
-  hero_title?: string;
-  hero_subtitle?: string;
-  countdown_visible?: boolean;
-  music_enabled?: boolean;
-  snow_enabled?: boolean;
-  public_calendar_enabled?: boolean;
-  access_mode?: AccessMode;
-  new_family_password?: string;
-}): Promise<{ settings: CalendarSettings }> {
-  return apiFetch('/api/admin/settings', {
+export function updateAdminSettings(
+  payload: {
+    baby_name?: string;
+    calendar_title?: string;
+    calendar_year?: number;
+    start_date?: string;
+    end_date?: string;
+    timezone?: string;
+    total_days?: number;
+    hero_title?: string;
+    hero_subtitle?: string;
+    countdown_visible?: boolean;
+    music_enabled?: boolean;
+    snow_enabled?: boolean;
+    public_calendar_enabled?: boolean;
+    access_mode?: AccessMode;
+    new_family_password?: string;
+  },
+  calendarId?: string
+): Promise<{ settings: CalendarSettings }> {
+  return apiFetch(withCalendarId('/api/admin/settings', calendarId), {
     method: 'PUT',
     body: JSON.stringify(payload),
   });
 }
 
-// Family Invitations Management
-export function fetchFamilyInvitations(): Promise<{ invitations: FamilyInvitationRecord[] }> {
-  return apiFetch('/api/admin/invitations');
+// -----------------------------------------------------------------------------
+// Theme & Custom Background Builder APIs
+// -----------------------------------------------------------------------------
+export function fetchAdminTheme(
+  calendarId?: string
+): Promise<{ theme: CalendarThemeConfig; canCustomize: boolean }> {
+  return apiFetch(withCalendarId('/api/admin/theme', calendarId));
 }
 
-export function createFamilyInvitation(payload: {
-  invited_name?: string;
-  invited_email?: string;
-  expires_in_days?: number | null;
-  max_uses?: number;
-}): Promise<{ invitation: FamilyInvitationRecord; rawToken: string }> {
-  return apiFetch('/api/admin/invitations', {
+export function updateAdminTheme(
+  payload: Partial<CalendarThemeConfig>,
+  calendarId?: string
+): Promise<{ theme: CalendarThemeConfig }> {
+  return apiFetch(withCalendarId('/api/admin/theme', calendarId), {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function resetAdminTheme(
+  themeId?: ThemeId,
+  calendarId?: string
+): Promise<{ theme: CalendarThemeConfig }> {
+  return apiFetch(withCalendarId('/api/admin/theme/reset', calendarId), {
+    method: 'POST',
+    body: JSON.stringify({ theme_id: themeId }),
+  });
+}
+
+export function uploadThemeBackground(
+  file: File,
+  device: 'desktop' | 'mobile',
+  calendarId?: string,
+  onProgress?: (percent: number) => void
+): Promise<{ theme: CalendarThemeConfig }> {
+  return new Promise((resolve, reject) => {
+    const formData = new FormData();
+    formData.append('image', file);
+
+    const url = withCalendarId(`/api/admin/theme/background?device=${device}`, calendarId);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    if (adminTokenInMemory) {
+      xhr.setRequestHeader('Authorization', `Bearer ${adminTokenInMemory}`);
+    }
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && onProgress) {
+        const pct = Math.min(99, Math.round((evt.loaded / evt.total) * 100));
+        onProgress(pct);
+      }
+    };
+
+    xhr.onload = () => {
+      try {
+        const parsed = JSON.parse(xhr.responseText || '{}');
+        if (xhr.status >= 200 && xhr.status < 300) {
+          onProgress?.(100);
+          resolve(parsed);
+        } else {
+          reject(new Error(parsed.error || 'Background upload failed'));
+        }
+      } catch {
+        reject(new Error('Unexpected server response during background upload'));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Network error during background upload'));
+    xhr.send(formData);
+  });
+}
+
+export function deleteThemeBackground(
+  device: 'desktop' | 'mobile',
+  calendarId?: string
+): Promise<{ theme: CalendarThemeConfig }> {
+  return apiFetch(withCalendarId(`/api/admin/theme/background?device=${device}`, calendarId), {
+    method: 'DELETE',
+  });
+}
+
+// Family Invitations Management
+export function fetchFamilyInvitations(
+  calendarId?: string
+): Promise<{ invitations: FamilyInvitationRecord[] }> {
+  return apiFetch(withCalendarId('/api/admin/invitations', calendarId));
+}
+
+export function createFamilyInvitation(
+  payload: {
+    invited_name?: string;
+    invited_email?: string;
+    expires_in_days?: number | null;
+    max_uses?: number;
+  },
+  calendarId?: string
+): Promise<{ invitation: FamilyInvitationRecord; rawToken: string }> {
+  return apiFetch(withCalendarId('/api/admin/invitations', calendarId), {
     method: 'POST',
     body: JSON.stringify(payload),
   });
 }
 
 export function resendFamilyInvitation(
-  id: string
+  id: string,
+  calendarId?: string
 ): Promise<{ invitation: FamilyInvitationRecord; rawToken: string }> {
-  return apiFetch(`/api/admin/invitations/${encodeURIComponent(id)}/resend`, {
+  return apiFetch(withCalendarId(`/api/admin/invitations/${encodeURIComponent(id)}/resend`, calendarId), {
     method: 'POST',
     body: JSON.stringify({}),
   });
 }
 
-export function revokeFamilyInvitation(id: string): Promise<{ ok: boolean }> {
-  return apiFetch(`/api/admin/invitations/${encodeURIComponent(id)}/revoke`, {
+export function revokeFamilyInvitation(
+  id: string,
+  calendarId?: string
+): Promise<{ ok: boolean }> {
+  return apiFetch(withCalendarId(`/api/admin/invitations/${encodeURIComponent(id)}/revoke`, calendarId), {
     method: 'POST',
     body: JSON.stringify({}),
   });
 }
 
 // Family Members Management
-export function fetchCalendarMembers(): Promise<{ members: CalendarMemberRecord[] }> {
-  return apiFetch('/api/admin/members');
+export function fetchCalendarMembers(
+  calendarId?: string
+): Promise<{ members: CalendarMemberRecord[] }> {
+  return apiFetch(withCalendarId('/api/admin/members', calendarId));
 }
 
-export function revokeCalendarMember(id: string): Promise<{ ok: boolean }> {
-  return apiFetch(`/api/admin/members/${encodeURIComponent(id)}/revoke`, {
+export function revokeCalendarMember(
+  id: string,
+  calendarId?: string
+): Promise<{ ok: boolean }> {
+  return apiFetch(withCalendarId(`/api/admin/members/${encodeURIComponent(id)}/revoke`, calendarId), {
     method: 'POST',
     body: JSON.stringify({}),
   });
@@ -383,16 +542,31 @@ export function revokeCalendarMember(id: string): Promise<{ ok: boolean }> {
 
 export function updateCalendarMemberRole(
   id: string,
-  role: 'parent' | 'family_member'
+  role: 'parent' | 'editor' | 'family_member',
+  calendarId?: string
 ): Promise<{ ok: boolean }> {
-  return apiFetch(`/api/admin/members/${encodeURIComponent(id)}/role`, {
+  return apiFetch(withCalendarId(`/api/admin/members/${encodeURIComponent(id)}/role`, calendarId), {
     method: 'PATCH',
     body: JSON.stringify({ role }),
   });
 }
 
-export function removeCalendarMember(id: string): Promise<{ ok: boolean }> {
-  return apiFetch(`/api/admin/members/${encodeURIComponent(id)}`, {
+export function updateCalendarMemberPermissions(
+  id: string,
+  payload: { role?: 'parent' | 'editor' | 'family_member'; can_customize_theme?: boolean },
+  calendarId?: string
+): Promise<{ ok: boolean }> {
+  return apiFetch(withCalendarId(`/api/admin/members/${encodeURIComponent(id)}/permissions`, calendarId), {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function removeCalendarMember(
+  id: string,
+  calendarId?: string
+): Promise<{ ok: boolean }> {
+  return apiFetch(withCalendarId(`/api/admin/members/${encodeURIComponent(id)}`, calendarId), {
     method: 'DELETE',
   });
 }

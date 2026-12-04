@@ -9,15 +9,30 @@ import type {
   CalendarDayAdmin,
   CalendarMemberRecord,
   CalendarSettings,
+  CalendarSummary,
+  CalendarThemeConfig,
   DashboardStats,
   DayStatus,
   FamilyInvitationRecord,
   InvitationPreviewResponse,
   InvitationStatus,
+  ThemeId,
   UserProfile,
   UserRole,
 } from '../src/types/calendar.ts';
-import { hashSecret, sha256Hex, signMediaUrl, verifySecret } from './security.ts';
+import {
+  buildDefaultThemeConfig,
+  getThemePreset,
+  mergeThemeConfig,
+} from '../src/lib/themes.ts';
+import {
+  hashSecret,
+  sha256Hex,
+  signBackgroundMediaUrl,
+  signMediaUrl,
+  verifySecret,
+  type BackgroundMediaVariant,
+} from './security.ts';
 import { computeScheduledDate, isDateUnlocked, normalizeTimezone } from './timezone.ts';
 
 interface InternalUserRecord extends UserProfile {
@@ -26,8 +41,27 @@ interface InternalUserRecord extends UserProfile {
 }
 
 interface InternalCalendarRecord extends CalendarSettings {
+  owner_id?: string | null;
   family_password_hash: string | null;
   created_at: string;
+}
+
+interface InternalThemeRecord extends Omit<
+  CalendarThemeConfig,
+  | 'background_image_url'
+  | 'background_fallback_url'
+  | 'background_mobile_variant_url'
+  | 'mobile_background_image_url'
+  | 'mobile_background_fallback_url'
+  | 'has_desktop_image'
+  | 'has_mobile_image'
+> {
+  background_image_path: string | null;
+  background_image_fallback_path: string | null;
+  background_image_mobile_variant_path: string | null;
+  mobile_background_image_path: string | null;
+  mobile_background_image_fallback_path: string | null;
+  updated_at: string;
 }
 
 interface InternalInvitationRecord extends FamilyInvitationRecord {
@@ -40,6 +74,8 @@ interface LocalDatabase {
   admin: InternalUserRecord | null;
   users?: InternalUserRecord[];
   calendar: InternalCalendarRecord;
+  calendars?: InternalCalendarRecord[];
+  calendarSettings?: Record<string, InternalThemeRecord>;
   days: CalendarDayAdmin[];
   invites: Array<{
     id: string;
@@ -89,13 +125,16 @@ function getSupabaseAdminClient(): SupabaseClient | null {
 }
 
 async function ensurePrivateStorageBucket(sb: SupabaseClient, bucket: string): Promise<void> {
+  const bucketOptions = {
+    public: false,
+    fileSizeLimit: 20971520, // 20 MB
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/avif'],
+  };
   const { data } = await sb.storage.getBucket(bucket);
   if (!data) {
-    await sb.storage.createBucket(bucket, {
-      public: false,
-      fileSizeLimit: 15728640,
-      allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
-    });
+    await sb.storage.createBucket(bucket, bucketOptions);
+  } else if ((data.file_size_limit || 0) < 20971520) {
+    await sb.storage.updateBucket(bucket, bucketOptions).catch(() => {});
   }
 }
 
@@ -108,10 +147,114 @@ function getStorageBucketName(): string {
 }
 
 function normalizeUserRole(rawRole: string | null | undefined): UserRole {
-  if (rawRole === 'admin' || rawRole === 'parent' || rawRole === 'family_member') {
+  if (
+    rawRole === 'admin' ||
+    rawRole === 'parent' ||
+    rawRole === 'editor' ||
+    rawRole === 'family_member'
+  ) {
     return rawRole;
   }
   return 'family_member';
+}
+
+function isMissingColumnError(err: { message?: string; code?: string } | null | undefined, col: string): boolean {
+  if (!err) return false;
+  const msg = (err.message || '').toLowerCase();
+  return err.code === '42703' || err.code === 'PGRST204' || msg.includes(col.toLowerCase());
+}
+
+function isMissingRelationError(err: { message?: string; code?: string } | null | undefined): boolean {
+  if (!err) return false;
+  const msg = (err.message || '').toLowerCase();
+  return (
+    err.code === '42P01' ||
+    err.code === 'PGRST205' ||
+    msg.includes('does not exist') ||
+    msg.includes('schema cache')
+  );
+}
+
+async function fetchProfileRowById(
+  sb: SupabaseClient,
+  userId: string,
+  fallbackFullName = ''
+): Promise<UserProfile | null> {
+  const res1 = await sb
+    .from('profiles')
+    .select('id, full_name, email, role, created_at')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (!res1.error) {
+    if (!res1.data) return null;
+    return {
+      id: res1.data.id,
+      full_name: res1.data.full_name || fallbackFullName || '',
+      email: res1.data.email,
+      role: normalizeUserRole(res1.data.role),
+      created_at: res1.data.created_at,
+    };
+  }
+
+  if (isMissingColumnError(res1.error, 'full_name')) {
+    const res2 = await sb
+      .from('profiles')
+      .select('id, email, role, created_at')
+      .eq('id', userId)
+      .maybeSingle();
+    if (res2.error) {
+      throw new Error(`Failed to read profile record: ${res2.error.message}`);
+    }
+    if (!res2.data) return null;
+    return {
+      id: res2.data.id,
+      full_name: fallbackFullName || '',
+      email: res2.data.email,
+      role: normalizeUserRole(res2.data.role),
+      created_at: res2.data.created_at,
+    };
+  }
+
+  throw new Error(`Failed to read profile record: ${res1.error.message}`);
+}
+
+async function upsertProfileSafely(
+  sb: SupabaseClient,
+  row: { id: string; full_name: string; email: string; role: UserRole },
+  mode: 'insert' | 'upsert' = 'upsert'
+): Promise<void> {
+  const exec = (payload: Record<string, unknown>) =>
+    mode === 'insert'
+      ? sb.from('profiles').insert(payload)
+      : sb.from('profiles').upsert(payload);
+
+  const attempt1 = await exec(row);
+  if (!attempt1.error) return;
+
+  let payload: Record<string, unknown> = { ...row };
+  if (isMissingColumnError(attempt1.error, 'full_name')) {
+    payload = { id: row.id, email: row.email, role: row.role };
+  }
+  if (
+    attempt1.error.message?.toLowerCase().includes('role') &&
+    row.role === 'family_member'
+  ) {
+    payload = { ...payload, role: 'visitor' };
+  }
+
+  const attempt2 = await exec(payload);
+  if (attempt2.error) {
+    if (
+      attempt2.error.message?.toLowerCase().includes('role') &&
+      payload.role === 'family_member'
+    ) {
+      const attempt3 = await exec({ ...payload, role: 'visitor' });
+      if (!attempt3.error) return;
+      throw new Error(attempt3.error.message);
+    }
+    throw new Error(attempt2.error.message);
+  }
 }
 
 function computeEffectiveInvitationStatus(inv: {
@@ -127,25 +270,76 @@ function computeEffectiveInvitationStatus(inv: {
   return 'pending';
 }
 
-function createInitialCalendarAndDays(): { calendar: InternalCalendarRecord; days: CalendarDayAdmin[] } {
+function buildInternalThemeFromDefaults(
+  calendarId: string,
+  themeId: ThemeId = 'elegant-christmas',
+  ownerId: string | null = null
+): InternalThemeRecord {
+  const base = buildDefaultThemeConfig(themeId, calendarId, ownerId);
+  return {
+    id: crypto.randomUUID(),
+    calendar_id: calendarId,
+    owner_id: ownerId,
+    theme_id: base.theme_id,
+    background_type: base.background_type,
+    background_preset_id: base.background_preset_id,
+    use_same_background_on_mobile: base.use_same_background_on_mobile,
+    background_color: base.background_color,
+    gradient_settings: base.gradient_settings,
+    background_position: base.background_position,
+    background_overlay: base.background_overlay,
+    background_effects: base.background_effects,
+    typography_settings: base.typography_settings,
+    tile_settings: base.tile_settings,
+    custom_design_settings: base.custom_design_settings,
+    background_image_path: null,
+    background_image_fallback_path: null,
+    background_image_mobile_variant_path: null,
+    mobile_background_image_path: null,
+    mobile_background_image_fallback_path: null,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function createInitialCalendarAndDays(overrides?: {
+  calendar_title?: string;
+  baby_name?: string;
+  calendar_year?: number;
+  start_date?: string;
+  end_date?: string;
+  timezone?: string;
+  total_days?: number;
+  hero_title?: string;
+  hero_subtitle?: string;
+  owner_id?: string | null;
+  theme_id?: ThemeId;
+}): {
+  calendar: InternalCalendarRecord;
+  days: CalendarDayAdmin[];
+  theme: InternalThemeRecord;
+} {
   const now = new Date().toISOString();
   const calendarId = crypto.randomUUID();
-  const startDate = '2026-12-01';
-  const totalDays = 24;
+  const startDate = overrides?.start_date || '2026-12-01';
+  const totalDays = Math.min(31, Math.max(1, overrides?.total_days ?? 24));
+  const themeId: ThemeId = overrides?.theme_id || 'elegant-christmas';
+  const preset = getThemePreset(themeId);
   const calendar: InternalCalendarRecord = {
     id: calendarId,
-    baby_name: '',
-    calendar_title: '24 Little Moments',
-    calendar_year: 2026,
+    owner_id: overrides?.owner_id ?? null,
+    baby_name: overrides?.baby_name ?? '',
+    calendar_title: overrides?.calendar_title || '24 Little Moments',
+    calendar_year: overrides?.calendar_year || 2026,
     start_date: startDate,
-    end_date: '2026-12-24',
-    timezone: 'Europe/Bucharest',
+    end_date: overrides?.end_date || computeScheduledDate(startDate, totalDays),
+    timezone: overrides?.timezone ? normalizeTimezone(overrides.timezone) : 'Europe/Bucharest',
     total_days: totalDays,
-    hero_title: 'A Little Surprise Every Day',
-    hero_subtitle: '24 days. 24 little memories. One beautiful story.',
+    hero_title: overrides?.hero_title || 'A Little Surprise Every Day',
+    hero_subtitle:
+      overrides?.hero_subtitle || '24 days. 24 little memories. One beautiful story.',
     countdown_visible: true,
     music_enabled: true,
-    snow_enabled: true,
+    snow_enabled: preset.defaults.background_effects.snow,
     public_calendar_enabled: true,
     access_mode: 'invite',
     family_password_hash: null,
@@ -176,17 +370,25 @@ function createInitialCalendarAndDays(): { calendar: InternalCalendarRecord; day
     };
   });
 
-  return { calendar, days };
+  const theme = buildInternalThemeFromDefaults(
+    calendarId,
+    themeId,
+    overrides?.owner_id ?? null
+  );
+
+  return { calendar, days, theme };
 }
 
 function readLocalDb(): LocalDatabase {
   ensureLocalDirs();
   if (!fs.existsSync(DB_FILE)) {
-    const { calendar, days } = createInitialCalendarAndDays();
+    const { calendar, days, theme } = createInitialCalendarAndDays();
     const initial: LocalDatabase = {
       admin: null,
       users: [],
       calendar,
+      calendars: [calendar],
+      calendarSettings: { [calendar.id]: theme },
       days,
       invites: [],
       familyInvitations: [],
@@ -199,6 +401,24 @@ function readLocalDb(): LocalDatabase {
   const raw = fs.readFileSync(DB_FILE, 'utf8');
   const parsed = JSON.parse(raw) as LocalDatabase;
   if (!parsed.users) parsed.users = parsed.admin ? [parsed.admin] : [];
+  if (!parsed.calendars || parsed.calendars.length === 0) {
+    parsed.calendars = parsed.calendar ? [parsed.calendar] : [createInitialCalendarAndDays().calendar];
+  }
+  if (!parsed.calendar && parsed.calendars[0]) {
+    parsed.calendar = parsed.calendars[0];
+  }
+  if (!parsed.calendarSettings) {
+    parsed.calendarSettings = {};
+  }
+  for (const cal of parsed.calendars) {
+    if (!parsed.calendarSettings[cal.id]) {
+      parsed.calendarSettings[cal.id] = buildInternalThemeFromDefaults(
+        cal.id,
+        'elegant-christmas',
+        cal.owner_id ?? null
+      );
+    }
+  }
   if (!parsed.familyInvitations) parsed.familyInvitations = [];
   if (!parsed.members) parsed.members = [];
   if (!parsed.activityLogs) parsed.activityLogs = [];
@@ -207,6 +427,9 @@ function readLocalDb(): LocalDatabase {
 
 function writeLocalDb(db: LocalDatabase): void {
   ensureLocalDirs();
+  if (db.calendars && db.calendars.length > 0) {
+    db.calendar = db.calendars[0];
+  }
   const tmpFile = `${DB_FILE}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf8');
   fs.renameSync(tmpFile, DB_FILE);
@@ -241,6 +464,41 @@ async function processImageBuffers(rawBuffer: Buffer): Promise<{
     .toBuffer();
 
   return { fullBuffer, thumbBuffer, fileHash };
+}
+
+async function processBackgroundImageBuffers(
+  rawBuffer: Buffer,
+  device: 'desktop' | 'mobile'
+): Promise<{
+  webpBuffer: Buffer;
+  fallbackBuffer: Buffer;
+  mobileVariantBuffer: Buffer | null;
+}> {
+  const maxWidth = device === 'desktop' ? 1920 : 960;
+  const maxHeight = device === 'desktop' ? 1280 : 1440;
+
+  const webpBuffer = await sharp(rawBuffer)
+    .rotate()
+    .resize({ width: maxWidth, height: maxHeight, fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: 82 })
+    .toBuffer();
+
+  const fallbackBuffer = await sharp(rawBuffer)
+    .rotate()
+    .resize({ width: maxWidth, height: maxHeight, fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 84, mozjpeg: true })
+    .toBuffer();
+
+  let mobileVariantBuffer: Buffer | null = null;
+  if (device === 'desktop') {
+    mobileVariantBuffer = await sharp(rawBuffer)
+      .rotate()
+      .resize({ width: 960, height: 960, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toBuffer();
+  }
+
+  return { webpBuffer, fallbackBuffer, mobileVariantBuffer };
 }
 
 export class CalendarRepository {
@@ -308,15 +566,12 @@ export class CalendarRepository {
       if (createErr || !created.user) {
         throw new Error(createErr?.message || 'Failed to create Supabase admin user');
       }
-      const { error: profErr } = await sb.from('profiles').upsert({
+      await upsertProfileSafely(sb, {
         id: created.user.id,
         full_name: cleanName,
         email: normalizedEmail,
         role: 'admin',
       });
-      if (profErr) {
-        throw new Error(profErr.message);
-      }
       const cal = await this.ensureSupabaseCalendarSeeded(sb);
       await this.logActivity(cal.id, created.user.id, 'admin_claimed', {
         email: normalizedEmail,
@@ -439,7 +694,7 @@ export class CalendarRepository {
       }
 
       // Ensure profiles row exists with strict 'family_member' role (never admin)
-      await sb.from('profiles').upsert({
+      await upsertProfileSafely(sb, {
         id: userId,
         full_name: cleanName,
         email: normalizedEmail,
@@ -589,23 +844,23 @@ export class CalendarRepository {
         }
         return null;
       }
-      const { data: profile } = await sb
-        .from('profiles')
-        .select('id, full_name, email, role, created_at')
-        .eq('id', data.user.id)
-        .maybeSingle();
+      const fallbackName =
+        typeof data.user.user_metadata?.full_name === 'string'
+          ? data.user.user_metadata.full_name
+          : '';
+      const profile = await fetchProfileRowById(sb, data.user.id, fallbackName);
 
       if (!profile) {
-        const fallbackName =
-          typeof data.user.user_metadata?.full_name === 'string'
-            ? data.user.user_metadata.full_name
-            : '';
-        await sb.from('profiles').upsert({
-          id: data.user.id,
-          full_name: fallbackName,
-          email: normalizedEmail,
-          role: 'family_member',
-        });
+        await upsertProfileSafely(
+          sb,
+          {
+            id: data.user.id,
+            full_name: fallbackName,
+            email: normalizedEmail,
+            role: 'family_member',
+          },
+          'insert'
+        );
         return {
           id: data.user.id,
           full_name: fallbackName,
@@ -614,13 +869,7 @@ export class CalendarRepository {
         };
       }
 
-      return {
-        id: profile.id,
-        full_name: profile.full_name || '',
-        email: profile.email,
-        role: normalizeUserRole(profile.role),
-        created_at: profile.created_at,
-      };
+      return profile;
     }
 
     const db = readLocalDb();
@@ -642,29 +891,34 @@ export class CalendarRepository {
     if (!sb) return null;
     const { data: userData, error } = await sb.auth.getUser(jwt);
     if (error || !userData.user) return null;
-    const { data: profile } = await sb
-      .from('profiles')
-      .select('id, full_name, email, role, created_at')
-      .eq('id', userData.user.id)
-      .maybeSingle();
+
+    const fallbackName =
+      typeof userData.user.user_metadata?.full_name === 'string'
+        ? userData.user.user_metadata.full_name
+        : '';
+    const profile = await fetchProfileRowById(sb, userData.user.id, fallbackName);
     if (!profile) {
+      const email = (userData.user.email || '').trim().toLowerCase();
+      if (email) {
+        await upsertProfileSafely(
+          sb,
+          {
+            id: userData.user.id,
+            full_name: fallbackName,
+            email,
+            role: 'family_member',
+          },
+          'insert'
+        ).catch(() => {});
+      }
       return {
         id: userData.user.id,
-        full_name:
-          typeof userData.user.user_metadata?.full_name === 'string'
-            ? userData.user.user_metadata.full_name
-            : '',
-        email: userData.user.email || '',
+        full_name: fallbackName,
+        email,
         role: 'family_member',
       };
     }
-    return {
-      id: profile.id,
-      full_name: profile.full_name || '',
-      email: profile.email,
-      role: normalizeUserRole(profile.role),
-      created_at: profile.created_at,
-    };
+    return profile;
   }
 
   async getUserProfile(userId: string): Promise<UserProfile | null> {
@@ -678,19 +932,7 @@ export class CalendarRepository {
     }
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const { data } = await sb
-        .from('profiles')
-        .select('id, full_name, email, role, created_at')
-        .eq('id', userId)
-        .maybeSingle();
-      if (!data) return null;
-      return {
-        id: data.id,
-        full_name: data.full_name || '',
-        email: data.email,
-        role: normalizeUserRole(data.role),
-        created_at: data.created_at,
-      };
+      return fetchProfileRowById(sb, userId);
     }
     const db = readLocalDb();
     const user = (db.users || []).find((u) => u.id === userId) || (db.admin?.id === userId ? db.admin : null);
@@ -731,20 +973,36 @@ export class CalendarRepository {
           user_metadata: { full_name: cleanName },
         });
       }
-      const { data, error } = await sb
-        .from('profiles')
-        .update(patch)
-        .eq('id', userId)
-        .select('id, full_name, email, role, created_at')
-        .single();
-      if (error || !data) throw new Error(error?.message || 'Failed to update profile');
-      return {
-        id: data.id,
-        full_name: data.full_name || '',
-        email: data.email,
-        role: normalizeUserRole(data.role),
-        created_at: data.created_at,
-      };
+      if (Object.keys(patch).length > 0) {
+        const res1 = await sb
+          .from('profiles')
+          .update(patch)
+          .eq('id', userId)
+          .select('id, full_name, email, role, created_at')
+          .single();
+        if (!res1.error && res1.data) {
+          return {
+            id: res1.data.id,
+            full_name: res1.data.full_name || cleanName || '',
+            email: res1.data.email,
+            role: normalizeUserRole(res1.data.role),
+            created_at: res1.data.created_at,
+          };
+        }
+        if (res1.error && isMissingColumnError(res1.error, 'full_name')) {
+          const fallbackPatch = { ...patch };
+          delete fallbackPatch.full_name;
+          if (Object.keys(fallbackPatch).length > 0) {
+            const res2 = await sb.from('profiles').update(fallbackPatch).eq('id', userId);
+            if (res2.error) throw new Error(res2.error.message);
+          }
+        } else if (res1.error) {
+          throw new Error(res1.error.message);
+        }
+      }
+      const latest = await fetchProfileRowById(sb, userId, cleanName || '');
+      if (!latest) throw new Error('Account profile not found');
+      return latest;
     }
 
     const db = readLocalDb();
@@ -849,9 +1107,23 @@ export class CalendarRepository {
   }
 
   // ---------------------------------------------------------------------------
-  // Calendar Seed & Settings
+  // Calendar Seed, Resolution, Multi-Calendar Management & Permissions
   // ---------------------------------------------------------------------------
-  private async ensureSupabaseCalendarSeeded(sb: SupabaseClient): Promise<InternalCalendarRecord> {
+  private async ensureSupabaseCalendarSeeded(
+    sb: SupabaseClient,
+    calendarId?: string
+  ): Promise<InternalCalendarRecord> {
+    if (calendarId) {
+      const { data: specific, error } = await sb
+        .from('calendars')
+        .select('*')
+        .eq('id', calendarId)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!specific) throw new Error('Calendar not found.');
+      return specific as InternalCalendarRecord;
+    }
+
     const { data: existing } = await sb
       .from('calendars')
       .select('*')
@@ -891,7 +1163,7 @@ export class CalendarRepository {
       const msg = error?.message || 'Failed to initialize calendar in Supabase';
       if (msg.includes('schema cache') || msg.includes('does not exist')) {
         throw new Error(
-          'Supabase database tables are not created yet. Run migrations 004 and 005 in your Supabase SQL Editor.'
+          'Supabase database tables are not created yet. Run migrations 004, 005, and 006 in your Supabase SQL Editor.'
         );
       }
       throw new Error(msg);
@@ -907,31 +1179,1024 @@ export class CalendarRepository {
     return inserted as InternalCalendarRecord;
   }
 
-  async getCalendarSettings(): Promise<CalendarSettings> {
+  private resolveLocalCalendar(db: LocalDatabase, calendarId?: string): InternalCalendarRecord {
+    const list = db.calendars && db.calendars.length > 0 ? db.calendars : [db.calendar];
+    if (calendarId) {
+      const found = list.find((c) => c.id === calendarId);
+      if (!found) throw new Error('Calendar not found.');
+      return found;
+    }
+    return list.find((c) => c.is_active) || list[0];
+  }
+
+  async getCalendarSettings(calendarId?: string): Promise<CalendarSettings> {
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       const { family_password_hash, ...rest } = cal;
       return { ...rest, has_family_password: Boolean(family_password_hash) };
     }
     const db = readLocalDb();
-    const { family_password_hash, ...rest } = db.calendar;
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    const { family_password_hash, ...rest } = cal;
     return { ...rest, has_family_password: Boolean(family_password_hash) };
   }
 
-  async verifyFamilyPassword(password: string): Promise<{ valid: boolean; calendarId: string }> {
+  async verifyFamilyPassword(
+    password: string,
+    calendarId?: string
+  ): Promise<{ valid: boolean; calendarId: string }> {
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       if (!cal.family_password_hash) return { valid: false, calendarId: cal.id };
       return { valid: verifySecret(password, cal.family_password_hash), calendarId: cal.id };
     }
     const db = readLocalDb();
-    if (!db.calendar.family_password_hash) return { valid: false, calendarId: db.calendar.id };
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    if (!cal.family_password_hash) return { valid: false, calendarId: cal.id };
     return {
-      valid: verifySecret(password, db.calendar.family_password_hash),
-      calendarId: db.calendar.id,
+      valid: verifySecret(password, cal.family_password_hash),
+      calendarId: cal.id,
     };
+  }
+
+  async canCustomizeCalendar(calendarId: string, user: UserProfile): Promise<boolean> {
+    if (user.id === 'env-admin') return true;
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
+      if (cal.owner_id && cal.owner_id === user.id) return true;
+      if (!cal.owner_id && user.role === 'admin') return true;
+      if (user.role === 'admin' && !cal.owner_id) return true;
+
+      // Check explicit membership permission for editors/parents/admins on another user's calendar
+      const res1 = await sb
+        .from('calendar_members')
+        .select('role, can_customize_theme, access_status, revoked_at')
+        .eq('calendar_id', cal.id)
+        .eq('user_id', user.id)
+        .eq('access_status', 'active')
+        .is('revoked_at', null)
+        .limit(1)
+        .maybeSingle();
+
+      if (!res1.error && res1.data) {
+        if (
+          ['admin', 'parent', 'editor'].includes(res1.data.role) &&
+          res1.data.can_customize_theme === true
+        ) {
+          return true;
+        }
+        return false;
+      }
+
+      // If migration 006 column can_customize_theme not yet present, only admin/owner/parent on unowned can edit
+      if (res1.error && isMissingColumnError(res1.error, 'can_customize_theme')) {
+        return user.role === 'admin' || (!cal.owner_id && user.role === 'parent');
+      }
+
+      // System super-admin can manage legacy calendars without explicit member denial
+      if (user.role === 'admin' && !cal.owner_id) return true;
+      return false;
+    }
+
+    const db = readLocalDb();
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    if (cal.owner_id && cal.owner_id === user.id) return true;
+    if (!cal.owner_id && (user.role === 'admin' || user.role === 'parent')) return true;
+
+    const member = (db.members || []).find(
+      (m) =>
+        m.calendar_id === cal.id &&
+        m.user_id === user.id &&
+        m.access_status === 'active' &&
+        !m.revoked_at
+    );
+    if (
+      member &&
+      ['admin', 'parent', 'editor'].includes(member.role) &&
+      member.can_customize_theme === true
+    ) {
+      return true;
+    }
+
+    return user.role === 'admin' && !cal.owner_id;
+  }
+
+  async canEditCalendarContent(calendarId: string, user: UserProfile): Promise<boolean> {
+    if (user.id === 'env-admin') return true;
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
+      if (cal.owner_id && cal.owner_id === user.id) return true;
+      if (!cal.owner_id && (user.role === 'admin' || user.role === 'parent')) return true;
+      if (user.role === 'admin') return true;
+
+      const { data: mem } = await sb
+        .from('calendar_members')
+        .select('role, access_status, revoked_at')
+        .eq('calendar_id', cal.id)
+        .eq('user_id', user.id)
+        .eq('access_status', 'active')
+        .is('revoked_at', null)
+        .limit(1)
+        .maybeSingle();
+
+      return Boolean(mem && ['admin', 'parent', 'editor'].includes(mem.role));
+    }
+
+    const db = readLocalDb();
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    if (cal.owner_id && cal.owner_id === user.id) return true;
+    if (!cal.owner_id && (user.role === 'admin' || user.role === 'parent')) return true;
+    if (user.role === 'admin') return true;
+
+    const mem = (db.members || []).find(
+      (m) =>
+        m.calendar_id === cal.id &&
+        m.user_id === user.id &&
+        m.access_status === 'active' &&
+        !m.revoked_at
+    );
+    return Boolean(mem && ['admin', 'parent', 'editor'].includes(mem.role));
+  }
+
+  async listUserCalendars(user: UserProfile): Promise<CalendarSummary[]> {
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      await this.ensureSupabaseCalendarSeeded(sb);
+      const { data: allCals, error } = await sb
+        .from('calendars')
+        .select('*')
+        .eq('is_active', true)
+        .order('created_at', { ascending: true });
+      if (error) throw new Error(error.message);
+
+      const { data: memberships } =
+        user.id === 'env-admin'
+          ? { data: [] as CalendarMemberRecord[] }
+          : await sb
+              .from('calendar_members')
+              .select('*')
+              .eq('user_id', user.id)
+              .eq('access_status', 'active')
+              .is('revoked_at', null);
+
+      const memberByCal = new Map(
+        ((memberships || []) as CalendarMemberRecord[]).map((m) => [m.calendar_id, m])
+      );
+
+      let themeByCal = new Map<string, ThemeId>();
+      const themeRes = await sb.from('calendar_settings').select('calendar_id, theme_id');
+      if (!themeRes.error && themeRes.data) {
+        for (const row of themeRes.data as Array<{ calendar_id: string; theme_id: string }>) {
+          themeByCal.set(row.calendar_id, getThemePreset(row.theme_id).id);
+        }
+      }
+
+      const summaries: CalendarSummary[] = [];
+      for (const cal of (allCals || []) as InternalCalendarRecord[]) {
+        const mem = memberByCal.get(cal.id);
+        const isOwner = user.id === 'env-admin' || (Boolean(cal.owner_id) && cal.owner_id === user.id);
+        const isUnownedParentOrAdmin =
+          !cal.owner_id && (user.role === 'admin' || user.role === 'parent');
+        const hasEditorRole = Boolean(mem && ['admin', 'parent', 'editor'].includes(mem.role));
+        const hasMemberViewer = Boolean(mem);
+
+        if (user.role !== 'admin' && !isOwner && !isUnownedParentOrAdmin && !hasEditorRole && !hasMemberViewer) {
+          continue;
+        }
+
+        const canEditContent =
+          user.role === 'admin' || isOwner || isUnownedParentOrAdmin || hasEditorRole;
+        const canCustomizeTheme =
+          isOwner ||
+          (user.role === 'admin' && !cal.owner_id) ||
+          user.id === 'env-admin' ||
+          Boolean(hasEditorRole && mem?.can_customize_theme === true) ||
+          isUnownedParentOrAdmin;
+
+        summaries.push({
+          id: cal.id,
+          owner_id: cal.owner_id ?? null,
+          calendar_title: cal.calendar_title,
+          baby_name: cal.baby_name,
+          calendar_year: cal.calendar_year,
+          theme_id: themeByCal.get(cal.id) || 'elegant-christmas',
+          can_customize_theme: canCustomizeTheme,
+          can_edit_content: canEditContent,
+          is_owner: isOwner || isUnownedParentOrAdmin,
+          updated_at: cal.updated_at,
+        });
+      }
+      return summaries;
+    }
+
+    const db = readLocalDb();
+    const list = db.calendars && db.calendars.length > 0 ? db.calendars : [db.calendar];
+    const summaries: CalendarSummary[] = [];
+
+    for (const cal of list) {
+      const mem = (db.members || []).find(
+        (m) =>
+          m.calendar_id === cal.id &&
+          m.user_id === user.id &&
+          m.access_status === 'active' &&
+          !m.revoked_at
+      );
+      const isOwner = user.id === 'env-admin' || (Boolean(cal.owner_id) && cal.owner_id === user.id);
+      const isUnownedParentOrAdmin =
+        !cal.owner_id && (user.role === 'admin' || user.role === 'parent');
+      const hasEditorRole = Boolean(mem && ['admin', 'parent', 'editor'].includes(mem.role));
+      const hasMemberViewer = Boolean(mem);
+
+      if (user.role !== 'admin' && !isOwner && !isUnownedParentOrAdmin && !hasEditorRole && !hasMemberViewer) {
+        continue;
+      }
+
+      const canEditContent =
+        user.role === 'admin' || isOwner || isUnownedParentOrAdmin || hasEditorRole;
+      const canCustomizeTheme =
+        isOwner ||
+        user.id === 'env-admin' ||
+        isUnownedParentOrAdmin ||
+        Boolean(hasEditorRole && mem?.can_customize_theme === true);
+
+      const theme = db.calendarSettings?.[cal.id];
+      summaries.push({
+        id: cal.id,
+        owner_id: cal.owner_id ?? null,
+        calendar_title: cal.calendar_title,
+        baby_name: cal.baby_name,
+        calendar_year: cal.calendar_year,
+        theme_id: getThemePreset(theme?.theme_id).id,
+        can_customize_theme: canCustomizeTheme,
+        can_edit_content: canEditContent,
+        is_owner: isOwner || isUnownedParentOrAdmin,
+        updated_at: cal.updated_at,
+      });
+    }
+    return summaries;
+  }
+
+  async createCalendar(
+    input: {
+      calendar_title: string;
+      baby_name?: string;
+      calendar_year?: number;
+      start_date?: string;
+      end_date?: string;
+      timezone?: string;
+      total_days?: number;
+      hero_title?: string;
+      hero_subtitle?: string;
+      theme_id?: ThemeId;
+    },
+    owner: UserProfile
+  ): Promise<{ calendar: CalendarSettings; theme: CalendarThemeConfig }> {
+    const ownerUuid = owner.id !== 'env-admin' ? owner.id : null;
+    const themeId = getThemePreset(input.theme_id).id;
+    const generated = createInitialCalendarAndDays({
+      ...input,
+      owner_id: ownerUuid,
+      theme_id: themeId,
+    });
+
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const insertPayload: Record<string, unknown> = {
+        owner_id: ownerUuid,
+        baby_name: generated.calendar.baby_name,
+        calendar_title: generated.calendar.calendar_title,
+        calendar_year: generated.calendar.calendar_year,
+        start_date: generated.calendar.start_date,
+        end_date: generated.calendar.end_date,
+        timezone: generated.calendar.timezone,
+        total_days: generated.calendar.total_days,
+        hero_title: generated.calendar.hero_title,
+        hero_subtitle: generated.calendar.hero_subtitle,
+        countdown_visible: generated.calendar.countdown_visible,
+        music_enabled: generated.calendar.music_enabled,
+        snow_enabled: generated.calendar.snow_enabled,
+        public_calendar_enabled: true,
+        access_mode: 'invite',
+        is_active: true,
+      };
+
+      let ins = await sb.from('calendars').insert(insertPayload).select('*').single();
+      if (ins.error && isMissingColumnError(ins.error, 'owner_id')) {
+        delete insertPayload.owner_id;
+        ins = await sb.from('calendars').insert(insertPayload).select('*').single();
+      }
+      if (ins.error || !ins.data) {
+        throw new Error(ins.error?.message || 'Failed to create calendar');
+      }
+
+      const createdCal = ins.data as InternalCalendarRecord;
+      const dayRows = generated.days.map((d) => ({
+        calendar_id: createdCal.id,
+        day_number: d.day_number,
+        scheduled_date: d.scheduled_date,
+        status: 'empty',
+      }));
+      await sb.from('calendar_days').insert(dayRows);
+
+      const theme = await this.updateCalendarTheme(
+        createdCal.id,
+        buildDefaultThemeConfig(themeId, createdCal.id, ownerUuid),
+        ownerUuid || undefined
+      );
+
+      await this.logActivity(createdCal.id, ownerUuid, 'calendar_created', {
+        title: createdCal.calendar_title,
+        themeId,
+      });
+
+      const { family_password_hash, ...rest } = createdCal;
+      return {
+        calendar: { ...rest, has_family_password: Boolean(family_password_hash) },
+        theme,
+      };
+    }
+
+    const db = readLocalDb();
+    db.calendars = [...(db.calendars || [db.calendar]), generated.calendar];
+    db.calendarSettings = {
+      ...(db.calendarSettings || {}),
+      [generated.calendar.id]: generated.theme,
+    };
+    db.days = [...db.days, ...generated.days];
+    db.activityLogs = [
+      {
+        id: crypto.randomUUID(),
+        user_id: ownerUuid,
+        calendar_id: generated.calendar.id,
+        action: 'calendar_created',
+        details: { title: generated.calendar.calendar_title, themeId },
+        created_at: new Date().toISOString(),
+      },
+      ...(db.activityLogs || []),
+    ].slice(0, 100);
+    writeLocalDb(db);
+
+    const { family_password_hash, ...rest } = generated.calendar;
+    const theme = await this.getCalendarTheme(generated.calendar.id, 'admin');
+    return {
+      calendar: { ...rest, has_family_password: Boolean(family_password_hash) },
+      theme,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Theme & Custom Background Configuration (Per-Calendar, Private Signed URLs)
+  // ---------------------------------------------------------------------------
+  private async signThemeRecord(
+    record: InternalThemeRecord,
+    scope: 'public' | 'admin'
+  ): Promise<CalendarThemeConfig> {
+    let background_image_url: string | null = null;
+    let background_fallback_url: string | null = null;
+    let background_mobile_variant_url: string | null = null;
+    let mobile_background_image_url: string | null = null;
+    let mobile_background_fallback_url: string | null = null;
+
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const bucket = getStorageBucketName();
+      const sign = async (p: string | null | undefined) => {
+        if (!p) return null;
+        const { data } = await sb.storage.from(bucket).createSignedUrl(p, 900);
+        return data?.signedUrl || null;
+      };
+      [
+        background_image_url,
+        background_fallback_url,
+        background_mobile_variant_url,
+        mobile_background_image_url,
+        mobile_background_fallback_url,
+      ] = await Promise.all([
+        sign(record.background_image_path),
+        sign(record.background_image_fallback_path),
+        sign(record.background_image_mobile_variant_path),
+        sign(record.mobile_background_image_path),
+        sign(record.mobile_background_image_fallback_path),
+      ]);
+    } else {
+      const cid = record.calendar_id;
+      if (record.background_image_path) {
+        background_image_url = signBackgroundMediaUrl(
+          cid,
+          'desktop-webp',
+          record.background_image_path,
+          scope
+        );
+      }
+      if (record.background_image_fallback_path) {
+        background_fallback_url = signBackgroundMediaUrl(
+          cid,
+          'desktop-fallback',
+          record.background_image_fallback_path,
+          scope
+        );
+      }
+      if (record.background_image_mobile_variant_path) {
+        background_mobile_variant_url = signBackgroundMediaUrl(
+          cid,
+          'desktop-mobile',
+          record.background_image_mobile_variant_path,
+          scope
+        );
+      }
+      if (record.mobile_background_image_path) {
+        mobile_background_image_url = signBackgroundMediaUrl(
+          cid,
+          'mobile-webp',
+          record.mobile_background_image_path,
+          scope
+        );
+      }
+      if (record.mobile_background_image_fallback_path) {
+        mobile_background_fallback_url = signBackgroundMediaUrl(
+          cid,
+          'mobile-fallback',
+          record.mobile_background_image_fallback_path,
+          scope
+        );
+      }
+    }
+
+    const {
+      background_image_path,
+      background_image_fallback_path,
+      background_image_mobile_variant_path: _mv,
+      mobile_background_image_path,
+      mobile_background_image_fallback_path: _mf,
+      ...safeFields
+    } = record;
+
+    return mergeThemeConfig(
+      {
+        ...safeFields,
+        background_image_url,
+        background_fallback_url: background_fallback_url || background_image_url,
+        background_mobile_variant_url:
+          background_mobile_variant_url || background_image_url,
+        mobile_background_image_url,
+        mobile_background_fallback_url:
+          mobile_background_fallback_url || mobile_background_image_url,
+        has_desktop_image: Boolean(background_image_path),
+        has_mobile_image: Boolean(mobile_background_image_path),
+      },
+      record.calendar_id
+    );
+  }
+
+  private async getInternalThemeRecord(
+    calendarId?: string
+  ): Promise<{ cal: InternalCalendarRecord; record: InternalThemeRecord }> {
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
+      const res = await sb
+        .from('calendar_settings')
+        .select('*')
+        .eq('calendar_id', cal.id)
+        .maybeSingle();
+
+      if (!res.error && res.data) {
+        return { cal, record: res.data as InternalThemeRecord };
+      }
+
+      if (res.error && isMissingRelationError(res.error)) {
+        const fallback = await sb
+          .from('settings')
+          .select('setting_value')
+          .eq('calendar_id', cal.id)
+          .eq('setting_key', 'theme_config')
+          .maybeSingle();
+        if (!fallback.error && fallback.data?.setting_value) {
+          const val = fallback.data.setting_value as Partial<InternalThemeRecord>;
+          const def = buildInternalThemeFromDefaults(
+            cal.id,
+            getThemePreset(val.theme_id).id,
+            cal.owner_id ?? null
+          );
+          return { cal, record: { ...def, ...val, calendar_id: cal.id } };
+        }
+        return {
+          cal,
+          record: buildInternalThemeFromDefaults(
+            cal.id,
+            'elegant-christmas',
+            cal.owner_id ?? null
+          ),
+        };
+      }
+
+      if (res.error) throw new Error(res.error.message);
+
+      // Seed initial calendar_settings row on first read
+      const initial = buildInternalThemeFromDefaults(
+        cal.id,
+        'elegant-christmas',
+        cal.owner_id ?? null
+      );
+      const { data: inserted } = await sb
+        .from('calendar_settings')
+        .insert({
+          calendar_id: cal.id,
+          owner_id: cal.owner_id ?? null,
+          theme_id: initial.theme_id,
+          background_type: initial.background_type,
+          background_preset_id: initial.background_preset_id,
+          use_same_background_on_mobile: initial.use_same_background_on_mobile,
+          background_color: initial.background_color,
+          gradient_settings: initial.gradient_settings,
+          background_position: initial.background_position,
+          background_overlay: initial.background_overlay,
+          background_effects: initial.background_effects,
+          typography_settings: initial.typography_settings,
+          tile_settings: initial.tile_settings,
+          custom_design_settings: initial.custom_design_settings,
+        })
+        .select('*')
+        .maybeSingle();
+
+      return { cal, record: (inserted as InternalThemeRecord) || initial };
+    }
+
+    const db = readLocalDb();
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    const existing = db.calendarSettings?.[cal.id];
+    if (existing) {
+      return { cal, record: existing };
+    }
+    const created = buildInternalThemeFromDefaults(
+      cal.id,
+      'elegant-christmas',
+      cal.owner_id ?? null
+    );
+    db.calendarSettings = { ...(db.calendarSettings || {}), [cal.id]: created };
+    writeLocalDb(db);
+    return { cal, record: created };
+  }
+
+  async getCalendarTheme(
+    calendarId?: string,
+    scope: 'public' | 'admin' = 'admin'
+  ): Promise<CalendarThemeConfig> {
+    const { record } = await this.getInternalThemeRecord(calendarId);
+    return this.signThemeRecord(record, scope);
+  }
+
+  async updateCalendarTheme(
+    calendarId: string | undefined,
+    updates: Partial<CalendarThemeConfig>,
+    actorUserId?: string
+  ): Promise<CalendarThemeConfig> {
+    const { cal, record } = await this.getInternalThemeRecord(calendarId);
+    const mergedSafe = mergeThemeConfig(
+      {
+        ...record,
+        ...updates,
+        calendar_id: cal.id,
+        theme_id: getThemePreset(updates.theme_id ?? record.theme_id).id,
+        gradient_settings: {
+          ...record.gradient_settings,
+          ...(updates.gradient_settings || {}),
+        },
+        background_position: {
+          ...record.background_position,
+          ...(updates.background_position || {}),
+        },
+        background_overlay: {
+          ...record.background_overlay,
+          ...(updates.background_overlay || {}),
+        },
+        background_effects: {
+          ...record.background_effects,
+          ...(updates.background_effects || {}),
+        },
+        typography_settings: {
+          ...record.typography_settings,
+          ...(updates.typography_settings || {}),
+        },
+        tile_settings: {
+          ...record.tile_settings,
+          ...(updates.tile_settings || {}),
+        },
+        custom_design_settings: {
+          ...record.custom_design_settings,
+          ...(updates.custom_design_settings || {}),
+        },
+      },
+      cal.id
+    );
+
+    const nextRecord: InternalThemeRecord = {
+      ...record,
+      theme_id: mergedSafe.theme_id,
+      background_type: mergedSafe.background_type,
+      background_preset_id: mergedSafe.background_preset_id,
+      use_same_background_on_mobile: mergedSafe.use_same_background_on_mobile,
+      background_color: mergedSafe.background_color,
+      gradient_settings: mergedSafe.gradient_settings,
+      background_position: mergedSafe.background_position,
+      background_overlay: mergedSafe.background_overlay,
+      background_effects: mergedSafe.background_effects,
+      typography_settings: mergedSafe.typography_settings,
+      tile_settings: mergedSafe.tile_settings,
+      custom_design_settings: mergedSafe.custom_design_settings,
+      updated_at: new Date().toISOString(),
+    };
+
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const dbPayload = {
+        calendar_id: cal.id,
+        owner_id: cal.owner_id ?? null,
+        theme_id: nextRecord.theme_id,
+        background_type: nextRecord.background_type,
+        background_preset_id: nextRecord.background_preset_id,
+        use_same_background_on_mobile: nextRecord.use_same_background_on_mobile,
+        background_color: nextRecord.background_color,
+        gradient_settings: nextRecord.gradient_settings,
+        background_position: nextRecord.background_position,
+        background_overlay: nextRecord.background_overlay,
+        background_effects: nextRecord.background_effects,
+        typography_settings: nextRecord.typography_settings,
+        tile_settings: nextRecord.tile_settings,
+        custom_design_settings: nextRecord.custom_design_settings,
+      };
+
+      const res = await sb
+        .from('calendar_settings')
+        .upsert(dbPayload, { onConflict: 'calendar_id' })
+        .select('*')
+        .single();
+
+      if (res.error && isMissingRelationError(res.error)) {
+        await sb.from('settings').upsert(
+          {
+            calendar_id: cal.id,
+            setting_key: 'theme_config',
+            setting_value: nextRecord,
+          },
+          { onConflict: 'calendar_id,setting_key' }
+        );
+      } else if (res.error) {
+        throw new Error(res.error.message);
+      } else if (res.data) {
+        Object.assign(nextRecord, res.data);
+      }
+
+      if (updates.background_effects?.snow !== undefined) {
+        await sb
+          .from('calendars')
+          .update({ snow_enabled: Boolean(nextRecord.background_effects.snow && nextRecord.background_effects.enabled) })
+          .eq('id', cal.id);
+      }
+
+      await this.logActivity(cal.id, actorUserId || null, 'theme_updated', {
+        themeId: nextRecord.theme_id,
+        backgroundType: nextRecord.background_type,
+      });
+
+      return this.signThemeRecord(nextRecord, 'admin');
+    }
+
+    const db = readLocalDb();
+    db.calendarSettings = { ...(db.calendarSettings || {}), [cal.id]: nextRecord };
+    const localCal = this.resolveLocalCalendar(db, cal.id);
+    if (updates.background_effects?.snow !== undefined) {
+      localCal.snow_enabled = Boolean(
+        nextRecord.background_effects.snow && nextRecord.background_effects.enabled
+      );
+    }
+    localCal.updated_at = nextRecord.updated_at;
+    writeLocalDb(db);
+    await this.logActivity(cal.id, actorUserId || null, 'theme_updated', {
+      themeId: nextRecord.theme_id,
+      backgroundType: nextRecord.background_type,
+    });
+    return this.signThemeRecord(nextRecord, 'admin');
+  }
+
+  async resetCalendarTheme(
+    calendarId: string | undefined,
+    themeId?: ThemeId,
+    actorUserId?: string
+  ): Promise<CalendarThemeConfig> {
+    const { cal, record } = await this.getInternalThemeRecord(calendarId);
+    const targetTheme = getThemePreset(themeId || record.theme_id).id;
+    const defaults = buildDefaultThemeConfig(targetTheme, cal.id, cal.owner_id ?? null);
+    return this.updateCalendarTheme(
+      cal.id,
+      {
+        ...defaults,
+        use_same_background_on_mobile: true,
+      },
+      actorUserId
+    );
+  }
+
+  async uploadCalendarBackground(
+    calendarId: string | undefined,
+    device: 'desktop' | 'mobile',
+    rawBuffer: Buffer,
+    actorUserId?: string
+  ): Promise<CalendarThemeConfig> {
+    const { cal, record } = await this.getInternalThemeRecord(calendarId);
+    const { webpBuffer, fallbackBuffer, mobileVariantBuffer } =
+      await processBackgroundImageBuffers(rawBuffer, device);
+
+    const ownerSeg = cal.owner_id || (actorUserId && actorUserId !== 'env-admin' ? actorUserId : 'shared');
+    const uniqueSuffix = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+    const baseDir = `backgrounds/${ownerSeg}/${cal.id}`;
+
+    const webpPath = `${baseDir}/${device}-${uniqueSuffix}.webp`;
+    const fallbackPath = `${baseDir}/${device}-${uniqueSuffix}.jpg`;
+    const mobileVariantPath =
+      device === 'desktop' && mobileVariantBuffer
+        ? `${baseDir}/desktop-mobile-${uniqueSuffix}.webp`
+        : null;
+
+    const oldPaths =
+      device === 'desktop'
+        ? [
+            record.background_image_path,
+            record.background_image_fallback_path,
+            record.background_image_mobile_variant_path,
+          ].filter(Boolean)
+        : [
+            record.mobile_background_image_path,
+            record.mobile_background_image_fallback_path,
+          ].filter(Boolean);
+
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const bucket = getStorageBucketName();
+      await ensurePrivateStorageBucket(sb, bucket);
+
+      const { error: e1 } = await sb.storage
+        .from(bucket)
+        .upload(webpPath, webpBuffer, { contentType: 'image/webp', upsert: false });
+      if (e1) throw new Error(e1.message);
+
+      const { error: e2 } = await sb.storage
+        .from(bucket)
+        .upload(fallbackPath, fallbackBuffer, { contentType: 'image/jpeg', upsert: false });
+      if (e2) throw new Error(e2.message);
+
+      if (mobileVariantPath && mobileVariantBuffer) {
+        await sb.storage
+          .from(bucket)
+          .upload(mobileVariantPath, mobileVariantBuffer, { contentType: 'image/webp', upsert: false });
+      }
+
+      if (oldPaths.length > 0) {
+        await sb.storage.from(bucket).remove(oldPaths as string[]).catch(() => {});
+      }
+
+      const nextRecord: InternalThemeRecord = {
+        ...record,
+        background_type: 'image',
+        ...(device === 'desktop'
+          ? {
+              background_image_path: webpPath,
+              background_image_fallback_path: fallbackPath,
+              background_image_mobile_variant_path: mobileVariantPath,
+            }
+          : {
+              mobile_background_image_path: webpPath,
+              mobile_background_image_fallback_path: fallbackPath,
+              use_same_background_on_mobile: false,
+            }),
+        updated_at: new Date().toISOString(),
+      };
+
+      const patchFields =
+        device === 'desktop'
+          ? {
+              background_type: 'image',
+              background_image_path: webpPath,
+              background_image_fallback_path: fallbackPath,
+              background_image_mobile_variant_path: mobileVariantPath,
+            }
+          : {
+              background_type: 'image',
+              mobile_background_image_path: webpPath,
+              mobile_background_image_fallback_path: fallbackPath,
+              use_same_background_on_mobile: false,
+            };
+
+      const res = await sb
+        .from('calendar_settings')
+        .upsert({ calendar_id: cal.id, owner_id: cal.owner_id ?? null, ...patchFields }, { onConflict: 'calendar_id' })
+        .select('*')
+        .single();
+
+      if (res.error && isMissingRelationError(res.error)) {
+        await sb.from('settings').upsert(
+          {
+            calendar_id: cal.id,
+            setting_key: 'theme_config',
+            setting_value: nextRecord,
+          },
+          { onConflict: 'calendar_id,setting_key' }
+        );
+      } else if (res.error) {
+        throw new Error(res.error.message);
+      } else if (res.data) {
+        Object.assign(nextRecord, res.data);
+      }
+
+      await this.logActivity(cal.id, actorUserId || null, 'background_uploaded', { device });
+      return this.signThemeRecord(nextRecord, 'admin');
+    }
+
+    // Local storage write
+    const writeFileRel = (rel: string, buf: Buffer) => {
+      const abs = resolveSafeUploadPath(rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, buf);
+    };
+
+    writeFileRel(webpPath, webpBuffer);
+    writeFileRel(fallbackPath, fallbackBuffer);
+    if (mobileVariantPath && mobileVariantBuffer) {
+      writeFileRel(mobileVariantPath, mobileVariantBuffer);
+    }
+
+    for (const oldRel of oldPaths) {
+      if (oldRel) {
+        try {
+          const oldAbs = resolveSafeUploadPath(oldRel);
+          if (fs.existsSync(oldAbs)) fs.unlinkSync(oldAbs);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+
+    const db = readLocalDb();
+    const current = db.calendarSettings?.[cal.id] || record;
+    const updatedRecord: InternalThemeRecord = {
+      ...current,
+      background_type: 'image',
+      ...(device === 'desktop'
+        ? {
+            background_image_path: webpPath,
+            background_image_fallback_path: fallbackPath,
+            background_image_mobile_variant_path: mobileVariantPath,
+          }
+        : {
+            mobile_background_image_path: webpPath,
+            mobile_background_image_fallback_path: fallbackPath,
+            use_same_background_on_mobile: false,
+          }),
+      updated_at: new Date().toISOString(),
+    };
+    db.calendarSettings = { ...(db.calendarSettings || {}), [cal.id]: updatedRecord };
+    writeLocalDb(db);
+
+    await this.logActivity(cal.id, actorUserId || null, 'background_uploaded', { device });
+    return this.signThemeRecord(updatedRecord, 'admin');
+  }
+
+  async deleteCalendarBackground(
+    calendarId: string | undefined,
+    device: 'desktop' | 'mobile',
+    actorUserId?: string
+  ): Promise<CalendarThemeConfig> {
+    const { cal, record } = await this.getInternalThemeRecord(calendarId);
+    const oldPaths =
+      device === 'desktop'
+        ? [
+            record.background_image_path,
+            record.background_image_fallback_path,
+            record.background_image_mobile_variant_path,
+          ].filter(Boolean)
+        : [
+            record.mobile_background_image_path,
+            record.mobile_background_image_fallback_path,
+          ].filter(Boolean);
+
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      if (oldPaths.length > 0) {
+        await sb.storage.from(getStorageBucketName()).remove(oldPaths as string[]).catch(() => {});
+      }
+      const nextRecord: InternalThemeRecord = {
+        ...record,
+        ...(device === 'desktop'
+          ? {
+              background_image_path: null,
+              background_image_fallback_path: null,
+              background_image_mobile_variant_path: null,
+              background_type:
+                record.background_type === 'image' ? 'theme' : record.background_type,
+            }
+          : {
+              mobile_background_image_path: null,
+              mobile_background_image_fallback_path: null,
+              use_same_background_on_mobile: true,
+            }),
+        updated_at: new Date().toISOString(),
+      };
+
+      const patchFields =
+        device === 'desktop'
+          ? {
+              background_image_path: null,
+              background_image_fallback_path: null,
+              background_image_mobile_variant_path: null,
+              background_type: nextRecord.background_type,
+            }
+          : {
+              mobile_background_image_path: null,
+              mobile_background_image_fallback_path: null,
+              use_same_background_on_mobile: true,
+            };
+
+      const res = await sb
+        .from('calendar_settings')
+        .update(patchFields)
+        .eq('calendar_id', cal.id)
+        .select('*')
+        .maybeSingle();
+
+      if (res.error && isMissingRelationError(res.error)) {
+        await sb.from('settings').upsert(
+          {
+            calendar_id: cal.id,
+            setting_key: 'theme_config',
+            setting_value: nextRecord,
+          },
+          { onConflict: 'calendar_id,setting_key' }
+        );
+      } else if (res.data) {
+        Object.assign(nextRecord, res.data);
+      }
+      return this.signThemeRecord(nextRecord, 'admin');
+    }
+
+    for (const oldRel of oldPaths) {
+      if (oldRel) {
+        try {
+          const oldAbs = resolveSafeUploadPath(oldRel);
+          if (fs.existsSync(oldAbs)) fs.unlinkSync(oldAbs);
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const db = readLocalDb();
+    const current = db.calendarSettings?.[cal.id] || record;
+    const nextRecord: InternalThemeRecord = {
+      ...current,
+      ...(device === 'desktop'
+        ? {
+            background_image_path: null,
+            background_image_fallback_path: null,
+            background_image_mobile_variant_path: null,
+            background_type:
+              current.background_type === 'image' ? 'theme' : current.background_type,
+          }
+        : {
+            mobile_background_image_path: null,
+            mobile_background_image_fallback_path: null,
+            use_same_background_on_mobile: true,
+          }),
+      updated_at: new Date().toISOString(),
+    };
+    db.calendarSettings = { ...(db.calendarSettings || {}), [cal.id]: nextRecord };
+    writeLocalDb(db);
+    await this.logActivity(cal.id, actorUserId || null, 'background_deleted', { device });
+    return this.signThemeRecord(nextRecord, 'admin');
+  }
+
+  async getBackgroundMediaFilePath(
+    calendarId: string,
+    variant: BackgroundMediaVariant
+  ): Promise<string | null> {
+    const { record } = await this.getInternalThemeRecord(calendarId);
+    switch (variant) {
+      case 'desktop-webp':
+        return record.background_image_path;
+      case 'desktop-fallback':
+        return record.background_image_fallback_path;
+      case 'desktop-mobile':
+        return record.background_image_mobile_variant_path || record.background_image_path;
+      case 'mobile-webp':
+        return record.mobile_background_image_path;
+      case 'mobile-fallback':
+        return record.mobile_background_image_fallback_path;
+      default:
+        return null;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -943,14 +2208,15 @@ export class CalendarRepository {
     const sb = getSupabaseAdminClient();
 
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
       const { data: inv } = await sb
         .from('family_invitations')
         .select('id, calendar_id, invited_name, status, expires_at, revoked_at, max_uses, use_count')
         .eq('token_hash', tokenHash)
         .maybeSingle();
 
-      if (!inv || inv.calendar_id !== cal.id) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, inv?.calendar_id);
+
+      if (!inv) {
         return {
           valid: false,
           reason: 'invalid',
@@ -983,9 +2249,9 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
-    const cal = db.calendar;
     const inv = (db.familyInvitations || []).find((i) => i.token_hash === tokenHash);
-    if (!inv || inv.calendar_id !== cal.id) {
+    const cal = this.resolveLocalCalendar(db, inv?.calendar_id);
+    if (!inv) {
       return {
         valid: false,
         reason: 'invalid',
@@ -1032,16 +2298,17 @@ export class CalendarRepository {
     const sb = getSupabaseAdminClient();
 
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
       const { data: inv } = await sb
         .from('family_invitations')
         .select('*')
         .eq('token_hash', tokenHash)
         .maybeSingle();
 
-      if (!inv || inv.calendar_id !== cal.id) {
+      if (!inv) {
         throw new Error('This invitation link is invalid.');
       }
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, inv.calendar_id);
+
       if (inv.revoked_at || inv.status === 'revoked') {
         throw new Error('This invitation link has been revoked by the parents.');
       }
@@ -1067,7 +2334,6 @@ export class CalendarRepository {
       const memberName = authenticatedUser?.full_name || inv.invited_name || 'Family Guest';
       const memberEmail = authenticatedUser?.email || inv.invited_email || '';
 
-      // Reuse existing active member row for same user or invitation where possible
       let existingMemberQuery = sb
         .from('calendar_members')
         .select('id, access_status')
@@ -1129,11 +2395,11 @@ export class CalendarRepository {
 
     // Local mode
     const db = readLocalDb();
-    const cal = db.calendar;
     const inv = (db.familyInvitations || []).find((i) => i.token_hash === tokenHash);
-    if (!inv || inv.calendar_id !== cal.id) {
+    if (!inv) {
       throw new Error('This invitation link is invalid.');
     }
+    const cal = this.resolveLocalCalendar(db, inv.calendar_id);
     if (inv.revoked_at || inv.status === 'revoked') {
       throw new Error('This invitation link has been revoked by the parents.');
     }
@@ -1180,6 +2446,7 @@ export class CalendarRepository {
           member_name: memberName,
           member_email: memberEmail,
           role: 'family_member',
+          can_customize_theme: false,
           access_status: 'active',
           last_access_at: now,
           revoked_at: null,
@@ -1221,8 +2488,7 @@ export class CalendarRepository {
     const nowIso = new Date().toISOString();
 
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
-      if (calendarId !== cal.id) return false;
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
 
       if (invitationId) {
         const { data: inv } = await sb
@@ -1250,7 +2516,8 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
-    if (calendarId !== db.calendar.id) return false;
+    const list = db.calendars && db.calendars.length > 0 ? db.calendars : [db.calendar];
+    if (!list.some((c) => c.id === calendarId)) return false;
 
     if (invitationId) {
       const inv = (db.familyInvitations || []).find(
@@ -1301,10 +2568,10 @@ export class CalendarRepository {
     };
   }
 
-  async getAdminDays(): Promise<CalendarDayAdmin[]> {
+  async getAdminDays(calendarId?: string): Promise<CalendarDayAdmin[]> {
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       const { data, error } = await sb
         .from('calendar_days')
         .select('*')
@@ -1321,7 +2588,10 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
-    const sorted = [...db.days].sort((a, b) => a.day_number - b.day_number);
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    const sorted = db.days
+      .filter((d) => d.calendar_id === cal.id)
+      .sort((a, b) => a.day_number - b.day_number);
     return Promise.all(
       sorted.map(async (row) => {
         const urls = await this.getSignedUrlForDay(row, 'admin');
@@ -1340,11 +2610,11 @@ export class CalendarRepository {
     return db.days.find((d) => d.id === dayId) || null;
   }
 
-  async getDashboardStats(): Promise<DashboardStats> {
+  async getDashboardStats(calendarId?: string): Promise<DashboardStats> {
     const [days, invitations, members] = await Promise.all([
-      this.getAdminDays(),
-      this.listFamilyInvitations(),
-      this.listCalendarMembers(),
+      this.getAdminDays(calendarId),
+      this.listFamilyInvitations(calendarId),
+      this.listCalendarMembers(calendarId),
     ]);
     const totalDays = days.length;
     const uploadedPhotos = days.filter((d) => Boolean(d.storage_path)).length;
@@ -1383,13 +2653,14 @@ export class CalendarRepository {
       scheduled_date?: string;
       status?: DayStatus;
     },
-    actorUserId?: string
+    actorUserId?: string,
+    calendarId?: string
   ): Promise<CalendarDayAdmin> {
     const sb = getSupabaseAdminClient();
     const now = new Date().toISOString();
 
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       const { data: existing } = await sb
         .from('calendar_days')
         .select('*')
@@ -1426,7 +2697,8 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
-    const day = db.days.find((d) => d.day_number === dayNumber);
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    const day = db.days.find((d) => d.calendar_id === cal.id && d.day_number === dayNumber);
     if (!day) throw new Error('Calendar day not found');
 
     if (updates.photo_title !== undefined) day.photo_title = updates.photo_title;
@@ -1444,7 +2716,7 @@ export class CalendarRepository {
       {
         id: crypto.randomUUID(),
         user_id: actorUserId || null,
-        calendar_id: db.calendar.id,
+        calendar_id: cal.id,
         action: 'day_updated',
         details: { dayNumber, status: day.status },
         created_at: now,
@@ -1466,17 +2738,19 @@ export class CalendarRepository {
       status?: DayStatus;
       allowDuplicate?: boolean;
     },
-    actorUserId?: string
+    actorUserId?: string,
+    calendarId?: string
   ): Promise<{ day: CalendarDayAdmin; duplicateOfDay: number | null }> {
     const { fullBuffer, thumbBuffer, fileHash } = await processImageBuffers(rawBuffer);
     const now = new Date().toISOString();
     const uniqueSuffix = crypto.randomBytes(6).toString('hex');
-    const fullStoragePath = `day-${String(dayNumber).padStart(2, '0')}/${Date.now()}-${uniqueSuffix}-full.jpg`;
-    const thumbStoragePath = `day-${String(dayNumber).padStart(2, '0')}/${Date.now()}-${uniqueSuffix}-thumb.jpg`;
 
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
+      const fullStoragePath = `${cal.id}/day-${String(dayNumber).padStart(2, '0')}/${Date.now()}-${uniqueSuffix}-full.jpg`;
+      const thumbStoragePath = `${cal.id}/day-${String(dayNumber).padStart(2, '0')}/${Date.now()}-${uniqueSuffix}-thumb.jpg`;
+
       const { data: allDays } = await sb
         .from('calendar_days')
         .select('day_number, file_hash, id, storage_path, thumbnail_path, status, published_at')
@@ -1545,12 +2819,17 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
-    const dup = db.days.find((d) => d.file_hash === fileHash && d.day_number !== dayNumber);
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    const fullStoragePath = `${cal.id}/day-${String(dayNumber).padStart(2, '0')}/${Date.now()}-${uniqueSuffix}-full.jpg`;
+    const thumbStoragePath = `${cal.id}/day-${String(dayNumber).padStart(2, '0')}/${Date.now()}-${uniqueSuffix}-thumb.jpg`;
+
+    const calDays = db.days.filter((d) => d.calendar_id === cal.id);
+    const dup = calDays.find((d) => d.file_hash === fileHash && d.day_number !== dayNumber);
     if (dup && !metadata?.allowDuplicate) {
       throw new Error(`DUPLICATE_PHOTO:This photo is already assigned to Day ${dup.day_number}`);
     }
 
-    const day = db.days.find((d) => d.day_number === dayNumber);
+    const day = calDays.find((d) => d.day_number === dayNumber);
     if (!day) throw new Error('Calendar day not found');
 
     const fullAbs = resolveSafeUploadPath(fullStoragePath);
@@ -1588,7 +2867,7 @@ export class CalendarRepository {
       {
         id: crypto.randomUUID(),
         user_id: actorUserId || null,
-        calendar_id: db.calendar.id,
+        calendar_id: cal.id,
         action: 'photo_uploaded',
         details: { dayNumber, status: nextStatus },
         created_at: now,
@@ -1601,12 +2880,16 @@ export class CalendarRepository {
     return { day: { ...day, ...urls }, duplicateOfDay: dup ? dup.day_number : null };
   }
 
-  async deleteDayPhoto(dayNumber: number, actorUserId?: string): Promise<CalendarDayAdmin> {
+  async deleteDayPhoto(
+    dayNumber: number,
+    actorUserId?: string,
+    calendarId?: string
+  ): Promise<CalendarDayAdmin> {
     const sb = getSupabaseAdminClient();
     const now = new Date().toISOString();
 
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       const { data: day } = await sb
         .from('calendar_days')
         .select('*')
@@ -1638,7 +2921,8 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
-    const day = db.days.find((d) => d.day_number === dayNumber);
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    const day = db.days.find((d) => d.calendar_id === cal.id && d.day_number === dayNumber);
     if (!day) throw new Error('Calendar day not found');
 
     for (const oldPath of [day.storage_path, day.thumbnail_path]) {
@@ -1663,8 +2947,12 @@ export class CalendarRepository {
     return { ...day };
   }
 
-  async resetDayContent(dayNumber: number, actorUserId?: string): Promise<CalendarDayAdmin> {
-    await this.deleteDayPhoto(dayNumber, actorUserId);
+  async resetDayContent(
+    dayNumber: number,
+    actorUserId?: string,
+    calendarId?: string
+  ): Promise<CalendarDayAdmin> {
+    await this.deleteDayPhoto(dayNumber, actorUserId, calendarId);
     return this.updateDayContent(
       dayNumber,
       {
@@ -1673,7 +2961,8 @@ export class CalendarRepository {
         caption: '',
         status: 'empty',
       },
-      actorUserId
+      actorUserId,
+      calendarId
     );
   }
 
@@ -1695,14 +2984,15 @@ export class CalendarRepository {
       access_mode?: AccessMode;
       new_family_password?: string;
     },
-    actorUserId?: string
+    actorUserId?: string,
+    calendarId?: string
   ): Promise<CalendarSettings> {
     const now = new Date().toISOString();
     const safeTz = input.timezone ? normalizeTimezone(input.timezone) : undefined;
     const sb = getSupabaseAdminClient();
 
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       const patch: Record<string, unknown> = {
         baby_name: input.baby_name ?? cal.baby_name,
         calendar_title: input.calendar_title ?? cal.calendar_title,
@@ -1763,8 +3053,8 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
-    const prevStart = db.calendar.start_date;
-    const cal = db.calendar;
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    const prevStart = cal.start_date;
     if (input.baby_name !== undefined) cal.baby_name = input.baby_name;
     if (input.calendar_title !== undefined) cal.calendar_title = input.calendar_title;
     if (input.calendar_year !== undefined) cal.calendar_year = input.calendar_year;
@@ -1787,7 +3077,7 @@ export class CalendarRepository {
     cal.updated_at = now;
 
     for (let d = 1; d <= cal.total_days; d++) {
-      let day = db.days.find((x) => x.day_number === d);
+      let day = db.days.find((x) => x.calendar_id === cal.id && x.day_number === d);
       if (!day) {
         day = {
           id: crypto.randomUUID(),
@@ -1813,7 +3103,7 @@ export class CalendarRepository {
         day.updated_at = now;
       }
     }
-    db.days = db.days.filter((d) => d.day_number <= cal.total_days);
+    db.days = db.days.filter((d) => d.calendar_id !== cal.id || d.day_number <= cal.total_days);
     writeLocalDb(db);
     const { family_password_hash, ...rest } = cal;
     return { ...rest, has_family_password: Boolean(family_password_hash) };
@@ -1822,10 +3112,10 @@ export class CalendarRepository {
   // ---------------------------------------------------------------------------
   // Family Invitations Management (No plaintext tokens stored!)
   // ---------------------------------------------------------------------------
-  async listFamilyInvitations(): Promise<FamilyInvitationRecord[]> {
+  async listFamilyInvitations(calendarId?: string): Promise<FamilyInvitationRecord[]> {
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       const { data, error } = await sb
         .from('family_invitations')
         .select(
@@ -1841,7 +3131,9 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
+    const cal = this.resolveLocalCalendar(db, calendarId);
     return [...(db.familyInvitations || [])]
+      .filter((i) => i.calendar_id === cal.id)
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .map(({ token_hash: _h, created_by: _cb, ...rest }) => ({
         ...rest,
@@ -1850,6 +3142,7 @@ export class CalendarRepository {
   }
 
   async createFamilyInvitation(input: {
+    calendar_id?: string;
     invited_name?: string;
     invited_email?: string;
     expires_in_days?: number | null;
@@ -1870,7 +3163,7 @@ export class CalendarRepository {
 
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, input.calendar_id);
       const validCreatedBy =
         input.created_by && input.created_by !== 'env-admin' ? input.created_by : null;
 
@@ -1903,9 +3196,10 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
+    const cal = this.resolveLocalCalendar(db, input.calendar_id);
     const record: InternalInvitationRecord = {
       id: crypto.randomUUID(),
-      calendar_id: db.calendar.id,
+      calendar_id: cal.id,
       invited_name: invitedName,
       invited_email: invitedEmail,
       token_hash: tokenHash,
@@ -1928,7 +3222,8 @@ export class CalendarRepository {
 
   async resendFamilyInvitation(
     invitationId: string,
-    actorUserId?: string
+    actorUserId?: string,
+    calendarId?: string
   ): Promise<{ invitation: FamilyInvitationRecord; rawToken: string }> {
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = sha256Hex(rawToken);
@@ -1936,7 +3231,7 @@ export class CalendarRepository {
     const sb = getSupabaseAdminClient();
 
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       const { data: existing } = await sb
         .from('family_invitations')
         .select('*')
@@ -1975,7 +3270,10 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
-    const inv = (db.familyInvitations || []).find((i) => i.id === invitationId);
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    const inv = (db.familyInvitations || []).find(
+      (i) => i.id === invitationId && i.calendar_id === cal.id
+    );
     if (!inv) throw new Error('Invitation not found');
     inv.token_hash = tokenHash;
     inv.token_prefix = tokenPrefix;
@@ -1989,11 +3287,15 @@ export class CalendarRepository {
     return { invitation: rest, rawToken };
   }
 
-  async revokeFamilyInvitation(invitationId: string, actorUserId?: string): Promise<void> {
+  async revokeFamilyInvitation(
+    invitationId: string,
+    actorUserId?: string,
+    calendarId?: string
+  ): Promise<void> {
     const now = new Date().toISOString();
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       const { error } = await sb
         .from('family_invitations')
         .update({ status: 'revoked', revoked_at: now })
@@ -2001,7 +3303,6 @@ export class CalendarRepository {
         .eq('calendar_id', cal.id);
       if (error) throw new Error(error.message);
 
-      // Immediately revoke any calendar_members tied to this invitation
       await sb
         .from('calendar_members')
         .update({ access_status: 'revoked', revoked_at: now })
@@ -2013,7 +3314,10 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
-    const inv = (db.familyInvitations || []).find((i) => i.id === invitationId);
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    const inv = (db.familyInvitations || []).find(
+      (i) => i.id === invitationId && i.calendar_id === cal.id
+    );
     if (!inv) throw new Error('Invitation not found');
     inv.status = 'revoked';
     inv.revoked_at = now;
@@ -2029,10 +3333,10 @@ export class CalendarRepository {
   // ---------------------------------------------------------------------------
   // Family Members Management
   // ---------------------------------------------------------------------------
-  async listCalendarMembers(): Promise<CalendarMemberRecord[]> {
+  async listCalendarMembers(calendarId?: string): Promise<CalendarMemberRecord[]> {
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       const [{ data: members, error }, { data: invs }] = await Promise.all([
         sb
           .from('calendar_members')
@@ -2050,6 +3354,7 @@ export class CalendarRepository {
         const inv = m.invitation_id ? invMap.get(m.invitation_id) : null;
         return {
           ...m,
+          can_customize_theme: Boolean(m.can_customize_theme),
           invitation_prefix: inv?.token_prefix || null,
           invitation_status: inv ? computeEffectiveInvitationStatus(inv) : null,
         };
@@ -2057,24 +3362,31 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
+    const cal = this.resolveLocalCalendar(db, calendarId);
     const invMap = new Map((db.familyInvitations || []).map((i) => [i.id, i]));
     return [...(db.members || [])]
+      .filter((m) => m.calendar_id === cal.id)
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .map((m) => {
         const inv = m.invitation_id ? invMap.get(m.invitation_id) : null;
         return {
           ...m,
+          can_customize_theme: Boolean(m.can_customize_theme),
           invitation_prefix: inv?.token_prefix || null,
           invitation_status: inv ? computeEffectiveInvitationStatus(inv) : null,
         };
       });
   }
 
-  async revokeMemberAccess(memberId: string, actorUserId?: string): Promise<void> {
+  async revokeMemberAccess(
+    memberId: string,
+    actorUserId?: string,
+    calendarId?: string
+  ): Promise<void> {
     const now = new Date().toISOString();
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       const { data: member } = await sb
         .from('calendar_members')
         .select('id, invitation_id, member_name')
@@ -2103,7 +3415,10 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
-    const member = (db.members || []).find((m) => m.id === memberId);
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    const member = (db.members || []).find(
+      (m) => m.id === memberId && m.calendar_id === cal.id
+    );
     if (!member) throw new Error('Family member record not found');
     member.access_status = 'revoked';
     member.revoked_at = now;
@@ -2117,11 +3432,15 @@ export class CalendarRepository {
     writeLocalDb(db);
   }
 
-  async removeMember(memberId: string, actorUserId?: string): Promise<void> {
-    await this.revokeMemberAccess(memberId, actorUserId);
+  async removeMember(
+    memberId: string,
+    actorUserId?: string,
+    calendarId?: string
+  ): Promise<void> {
+    await this.revokeMemberAccess(memberId, actorUserId, calendarId);
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       await sb.from('calendar_members').delete().eq('id', memberId).eq('calendar_id', cal.id);
       return;
     }
@@ -2132,12 +3451,13 @@ export class CalendarRepository {
 
   async updateMemberRole(
     memberId: string,
-    role: 'parent' | 'family_member',
-    actorUserId?: string
+    role: 'parent' | 'editor' | 'family_member',
+    actorUserId?: string,
+    calendarId?: string
   ): Promise<void> {
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       const { data: member } = await sb
         .from('calendar_members')
         .select('id, user_id, member_name')
@@ -2146,11 +3466,12 @@ export class CalendarRepository {
         .maybeSingle();
       if (!member) throw new Error('Family member record not found');
 
-      await sb.from('calendar_members').update({ role }).eq('id', memberId);
+      const upd = await sb.from('calendar_members').update({ role }).eq('id', memberId);
+      if (upd.error) throw new Error(upd.error.message);
       if (member.user_id) {
         await sb
           .from('profiles')
-          .update({ role })
+          .update({ role: role === 'editor' ? 'parent' : role })
           .eq('id', member.user_id)
           .neq('role', 'admin');
       }
@@ -2163,12 +3484,83 @@ export class CalendarRepository {
     }
 
     const db = readLocalDb();
-    const member = (db.members || []).find((m) => m.id === memberId);
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    const member = (db.members || []).find(
+      (m) => m.id === memberId && m.calendar_id === cal.id
+    );
     if (!member) throw new Error('Family member record not found');
     member.role = role;
     if (member.user_id) {
       const u = (db.users || []).find((x) => x.id === member.user_id);
       if (u && u.role !== 'admin') u.role = role;
+    }
+    writeLocalDb(db);
+  }
+
+  async updateMemberPermissions(
+    memberId: string,
+    updates: {
+      role?: 'parent' | 'editor' | 'family_member';
+      can_customize_theme?: boolean;
+    },
+    actorUserId?: string,
+    calendarId?: string
+  ): Promise<void> {
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
+      const { data: member } = await sb
+        .from('calendar_members')
+        .select('id, user_id, member_name, role')
+        .eq('id', memberId)
+        .eq('calendar_id', cal.id)
+        .maybeSingle();
+      if (!member) throw new Error('Family member record not found');
+
+      const patch: Record<string, unknown> = {};
+      if (updates.role !== undefined) patch.role = updates.role;
+      if (updates.can_customize_theme !== undefined) {
+        patch.can_customize_theme =
+          updates.role === 'family_member' ? false : Boolean(updates.can_customize_theme);
+      }
+
+      if (Object.keys(patch).length > 0) {
+        const res = await sb.from('calendar_members').update(patch).eq('id', memberId);
+        if (res.error) throw new Error(res.error.message);
+      }
+
+      if (updates.role !== undefined && member.user_id) {
+        await sb
+          .from('profiles')
+          .update({ role: updates.role === 'editor' ? 'parent' : updates.role })
+          .eq('id', member.user_id)
+          .neq('role', 'admin');
+      }
+
+      await this.logActivity(cal.id, actorUserId || null, 'member_permissions_updated', {
+        memberId,
+        memberName: member.member_name,
+        ...patch,
+      });
+      return;
+    }
+
+    const db = readLocalDb();
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    const member = (db.members || []).find(
+      (m) => m.id === memberId && m.calendar_id === cal.id
+    );
+    if (!member) throw new Error('Family member record not found');
+    if (updates.role !== undefined) {
+      member.role = updates.role;
+      if (member.user_id) {
+        const u = (db.users || []).find((x) => x.id === member.user_id);
+        if (u && u.role !== 'admin') u.role = updates.role;
+      }
+    }
+    if (updates.can_customize_theme !== undefined) {
+      member.can_customize_theme =
+        member.role === 'family_member' ? false : Boolean(updates.can_customize_theme);
     }
     writeLocalDb(db);
   }
@@ -2208,10 +3600,10 @@ export class CalendarRepository {
     writeLocalDb(db);
   }
 
-  async listRecentActivity(limit = 12): Promise<ActivityLogRecord[]> {
+  async listRecentActivity(limit = 12, calendarId?: string): Promise<ActivityLogRecord[]> {
     const sb = getSupabaseAdminClient();
     if (sb) {
-      const cal = await this.ensureSupabaseCalendarSeeded(sb);
+      const cal = await this.ensureSupabaseCalendarSeeded(sb, calendarId);
       const { data } = await sb
         .from('activity_logs')
         .select('*')
@@ -2221,14 +3613,17 @@ export class CalendarRepository {
       return (data || []) as ActivityLogRecord[];
     }
     const db = readLocalDb();
-    return (db.activityLogs || []).slice(0, limit);
+    const cal = this.resolveLocalCalendar(db, calendarId);
+    return (db.activityLogs || [])
+      .filter((a) => a.calendar_id === cal.id)
+      .slice(0, limit);
   }
 
   // ---------------------------------------------------------------------------
   // Public / Family Days with Strict Date & Status Enforcement
   // ---------------------------------------------------------------------------
   async getPublicDaysWithSignedUrls(calendar: CalendarSettings): Promise<CalendarDayAdmin[]> {
-    const days = await this.getAdminDays();
+    const days = await this.getAdminDays(calendar.id);
     return Promise.all(
       days.map(async (day) => {
         const unlocked = isDateUnlocked(day.scheduled_date, calendar.timezone);

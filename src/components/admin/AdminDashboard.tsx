@@ -7,6 +7,7 @@ import {
   Share2,
   Image as ImageIcon,
   CalendarDays,
+  Palette,
 } from 'lucide-react';
 import type {
   ActivityLogRecord,
@@ -24,6 +25,10 @@ interface AdminDashboardProps {
   recentActivity: ActivityLogRecord[];
   serverToday: string;
   userRole: UserRole;
+  isCalendarAdmin: boolean;
+  canEditContent: boolean;
+  canCustomizeTheme: boolean;
+  activeThemeName?: string;
   onNavigateTab: (tab: AdminTab) => void;
   onEditDay: (day: CalendarDayAdmin) => void;
   onOpenShareModal: () => void;
@@ -34,6 +39,10 @@ function formatActionLabel(action: string, details: Record<string, unknown>): st
   if (action === 'photo_uploaded') return `Uploaded photograph for Day ${details.dayNumber ?? ''}`;
   if (action === 'photo_deleted') return `Removed photograph from Day ${details.dayNumber ?? ''}`;
   if (action === 'day_updated') return `Updated Day ${details.dayNumber ?? ''} (${String(details.status || '')})`;
+  if (action === 'theme_updated') return `Updated visual theme (${String(details.themeId || '')})`;
+  if (action === 'theme_reset') return `Reset theme to preset defaults (${String(details.themeId || '')})`;
+  if (action === 'theme_background_uploaded') return `Uploaded ${String(details.device || '')} custom background`;
+  if (action === 'calendar_created') return `Created new calendar "${String(details.title || '')}"`;
   if (action === 'invitation_created') return `Created invitation for ${String(details.invitedName || 'Family')}`;
   if (action === 'invitation_accepted') return `${String(details.invitedName || 'Family guest')} accepted an invitation`;
   if (action === 'invitation_revoked') return 'Revoked a family invitation link';
@@ -50,13 +59,16 @@ export function AdminDashboard({
   days,
   recentActivity,
   serverToday,
-  userRole,
+  isCalendarAdmin,
+  canEditContent,
+  canCustomizeTheme,
+  activeThemeName,
   onNavigateTab,
   onEditDay,
   onOpenShareModal,
   onPreviewCalendar,
 }: AdminDashboardProps) {
-  const isAdmin = userRole === 'admin';
+  const isAdmin = isCalendarAdmin;
 
   const metrics = [
     { label: 'Total Calendar Days', value: stats.totalDays },
@@ -87,6 +99,7 @@ export function AdminDashboard({
         <div>
           <p className="text-xs font-medium text-[#A98B68]">
             {settings.calendar_title} · {settings.calendar_year}
+            {activeThemeName ? ` · Theme: ${activeThemeName}` : ''}
           </p>
           <h1 className="mt-1 font-serif-display text-3xl sm:text-4xl font-medium text-[#51483F]">
             Parent Studio Overview
@@ -185,34 +198,51 @@ export function AdminDashboard({
       </div>
 
       {/* Quick Actions */}
-      {isAdmin && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          <button
-            type="button"
-            onClick={() => onNavigateTab('photos')}
-            className="bg-white border border-[#E8DED0] hover:border-[#C4A477] rounded-2xl p-4 text-left transition-colors"
-          >
-            <Upload className="w-4 h-4 text-[#A98B68]" />
-            <p className="mt-2.5 text-sm font-medium text-[#51483F]">Upload Photo</p>
-          </button>
+      {(canEditContent || canCustomizeTheme) && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {canEditContent && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('photos')}
+              className="bg-white border border-[#E8DED0] hover:border-[#C4A477] rounded-2xl p-4 text-left transition-colors"
+            >
+              <Upload className="w-4 h-4 text-[#A98B68]" />
+              <p className="mt-2.5 text-sm font-medium text-[#51483F]">Upload Photo</p>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => onNavigateTab('messages')}
-            className="bg-white border border-[#E8DED0] hover:border-[#C4A477] rounded-2xl p-4 text-left transition-colors"
-          >
-            <MessageSquareHeart className="w-4 h-4 text-[#A98B68]" />
-            <p className="mt-2.5 text-sm font-medium text-[#51483F]">Create Daily Message</p>
-          </button>
+          {canEditContent && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('messages')}
+              className="bg-white border border-[#E8DED0] hover:border-[#C4A477] rounded-2xl p-4 text-left transition-colors"
+            >
+              <MessageSquareHeart className="w-4 h-4 text-[#A98B68]" />
+              <p className="mt-2.5 text-sm font-medium text-[#51483F]">Daily Messages</p>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => onNavigateTab('invitations')}
-            className="bg-white border border-[#E8DED0] hover:border-[#C4A477] rounded-2xl p-4 text-left transition-colors"
-          >
-            <MailPlus className="w-4 h-4 text-[#A98B68]" />
-            <p className="mt-2.5 text-sm font-medium text-[#51483F]">Invite Family</p>
-          </button>
+          {(canCustomizeTheme || isAdmin) && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('design')}
+              className="bg-white border border-[#E8DED0] hover:border-[#C4A477] rounded-2xl p-4 text-left transition-colors"
+            >
+              <Palette className="w-4 h-4 text-[#A98B68]" />
+              <p className="mt-2.5 text-sm font-medium text-[#51483F]">Design &amp; Themes</p>
+            </button>
+          )}
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('invitations')}
+              className="bg-white border border-[#E8DED0] hover:border-[#C4A477] rounded-2xl p-4 text-left transition-colors"
+            >
+              <MailPlus className="w-4 h-4 text-[#A98B68]" />
+              <p className="mt-2.5 text-sm font-medium text-[#51483F]">Invite Family</p>
+            </button>
+          )}
 
           <button
             type="button"
@@ -223,14 +253,16 @@ export function AdminDashboard({
             <p className="mt-2.5 text-sm font-medium text-[#51483F]">Preview Calendar</p>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigateTab('settings')}
-            className="col-span-2 sm:col-span-1 bg-white border border-[#E8DED0] hover:border-[#C4A477] rounded-2xl p-4 text-left transition-colors"
-          >
-            <Settings className="w-4 h-4 text-[#A98B68]" />
-            <p className="mt-2.5 text-sm font-medium text-[#51483F]">Edit Calendar Settings</p>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('settings')}
+              className="bg-white border border-[#E8DED0] hover:border-[#C4A477] rounded-2xl p-4 text-left transition-colors"
+            >
+              <Settings className="w-4 h-4 text-[#A98B68]" />
+              <p className="mt-2.5 text-sm font-medium text-[#51483F]">Settings</p>
+            </button>
+          )}
         </div>
       )}
 

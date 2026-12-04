@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
+import type { CalendarThemeConfig } from '../types/calendar';
+import { FONT_FAMILY_MAP, getRadiusPx } from '../lib/themes';
 
 interface CountdownTimerProps {
   year: number;
   timezone: string;
+  theme?: CalendarThemeConfig;
 }
 
 interface TimeRemaining {
@@ -74,7 +77,7 @@ function computeCountdown(targetYear: number, timezone: string): TimeRemaining {
   return { days, hours, minutes, seconds, isChristmasOrPast: false };
 }
 
-export function CountdownTimer({ year, timezone }: CountdownTimerProps) {
+export function CountdownTimer({ year, timezone, theme }: CountdownTimerProps) {
   const [remaining, setRemaining] = useState<TimeRemaining>(() =>
     computeCountdown(year, timezone)
   );
@@ -87,11 +90,26 @@ export function CountdownTimer({ year, timezone }: CountdownTimerProps) {
     return () => window.clearInterval(timer);
   }, [year, timezone]);
 
+  const cardBg = theme?.tile_settings?.cardBg || '#FFFFFF';
+  const borderColor = theme?.tile_settings?.borderColor || '#E8DED0';
+  const titleColor = theme?.typography_settings?.titleColor || '#51483F';
+  const subtitleColor = theme?.typography_settings?.subtitleColor || '#7B7065';
+  const accentColor = theme?.typography_settings?.accentColor || '#A98B68';
+  const numberFont = FONT_FAMILY_MAP[theme?.typography_settings?.numberFont || 'cormorant'];
+  const radius = getRadiusPx(theme?.tile_settings?.radius || 'md');
+
   if (remaining.isChristmasOrPast) {
     return (
-      <div className="inline-flex items-center gap-3 py-3 px-5 rounded-2xl bg-white border border-[#E8DED0] text-[#51483F]">
-        <span className="font-handwritten text-2xl text-[#A98B68]">Merry Christmas</span>
-        <span className="text-xs text-[#7B7065]">· {year}</span>
+      <div
+        className="inline-flex items-center gap-3 py-3 px-5 border"
+        style={{ backgroundColor: cardBg, borderColor, color: titleColor, borderRadius: radius }}
+      >
+        <span className="font-handwritten text-2xl" style={{ color: accentColor }}>
+          Merry Christmas
+        </span>
+        <span className="text-xs" style={{ color: subtitleColor }}>
+          · {year}
+        </span>
       </div>
     );
   }
@@ -105,19 +123,29 @@ export function CountdownTimer({ year, timezone }: CountdownTimerProps) {
 
   return (
     <div aria-label="Countdown to Christmas">
-      <p className="text-xs tracking-wide text-[#7B7065] mb-2.5">
+      <p className="text-xs tracking-wide mb-2.5" style={{ color: subtitleColor }}>
         Countdown to Christmas Day · {timezone.replace('_', ' ')}
       </p>
       <div className="grid grid-cols-4 gap-2.5 sm:gap-3 max-w-sm">
         {units.map((u) => (
           <div
             key={u.label}
-            className="bg-white border border-[#E8DED0] rounded-xl py-2.5 px-2 text-center shadow-[0_2px_10px_-6px_rgba(81,72,63,0.12)]"
+            className="border py-2.5 px-2 text-center shadow-[0_2px_10px_-6px_rgba(0,0,0,0.12)]"
+            style={{
+              backgroundColor: cardBg,
+              borderColor,
+              borderRadius: radius,
+            }}
           >
-            <div className="font-serif-display text-2xl sm:text-3xl font-medium text-[#51483F] tabular-nums leading-none">
+            <div
+              className="text-2xl sm:text-3xl font-medium tabular-nums leading-none"
+              style={{ fontFamily: numberFont, color: titleColor }}
+            >
               {String(u.value).padStart(2, '0')}
             </div>
-            <div className="mt-1 text-[11px] text-[#7B7065]">{u.label}</div>
+            <div className="mt-1 text-[11px]" style={{ color: subtitleColor }}>
+              {u.label}
+            </div>
           </div>
         ))}
       </div>

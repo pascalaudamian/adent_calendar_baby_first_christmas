@@ -18,13 +18,14 @@ interface QueuedUpload {
 }
 
 interface PhotoUploaderProps {
+  calendarId: string;
   days: CalendarDayAdmin[];
   onUploaded: () => Promise<void>;
 }
 
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-export function PhotoUploader({ days, onUploaded }: PhotoUploaderProps) {
+export function PhotoUploader({ calendarId, days, onUploaded }: PhotoUploaderProps) {
   const { notify } = useToast();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [queue, setQueue] = useState<QueuedUpload[]>([]);
@@ -114,7 +115,8 @@ export function PhotoUploader({ days, onUploaded }: PhotoUploaderProps) {
             status: targetStatus,
             allowDuplicate: true,
           },
-          (pct) => updateItem(item.id, { progress: pct })
+          (pct) => updateItem(item.id, { progress: pct }),
+          calendarId
         );
         updateItem(item.id, { state: 'done', progress: 100 });
         successCount++;

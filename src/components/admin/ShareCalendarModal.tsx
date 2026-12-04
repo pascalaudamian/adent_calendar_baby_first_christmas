@@ -6,6 +6,7 @@ import { useToast } from '../ToastContext';
 
 interface ShareCalendarModalProps {
   open: boolean;
+  calendarId: string;
   calendarTitle: string;
   babyName: string;
   onClose: () => void;
@@ -14,6 +15,7 @@ interface ShareCalendarModalProps {
 
 export function ShareCalendarModal({
   open,
+  calendarId,
   calendarTitle,
   babyName,
   onClose,
@@ -41,12 +43,15 @@ export function ShareCalendarModal({
     setCreating(true);
     setCopied(false);
     try {
-      const res = await createFamilyInvitation({
-        invited_name: invitedName.trim() || 'Family & Friends',
-        invited_email: invitedEmail.trim(),
-        expires_in_days: expiresInDays > 0 ? expiresInDays : null,
-        max_uses: 10,
-      });
+      const res = await createFamilyInvitation(
+        {
+          invited_name: invitedName.trim() || 'Family & Friends',
+          invited_email: invitedEmail.trim(),
+          expires_in_days: expiresInDays > 0 ? expiresInDays : null,
+          max_uses: 10,
+        },
+        calendarId
+      );
       const url = `${window.location.origin}/invite/${encodeURIComponent(res.rawToken)}`;
       setGeneratedUrl(url);
       onInvitationCreated?.(res.invitation);

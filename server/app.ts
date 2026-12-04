@@ -8,17 +8,21 @@ import fs from 'fs';
 import multer from 'multer';
 import type {
   AccessMode,
+  CalendarThemeConfig,
   DayStatus,
   PublicCalendarDay,
   PublicCalendarResponse,
+  ThemeId,
   UserProfile,
 } from '../src/types/calendar.ts';
 import { ensureSupabaseSchemaMigrated } from './migrate.ts';
 import {
   checkRateLimit,
   signToken,
+  verifyBackgroundMediaSignature,
   verifyMediaSignature,
   verifyToken,
+  type BackgroundMediaVariant,
   type TokenPayload,
 } from './security.ts';
 import { isSupabaseBackendConfigured, repository, resolveSafeUploadPath } from './store.ts';
@@ -28,17 +32,22 @@ interface AuthenticatedRequest extends Request {
   authUser?: UserProfile;
 }
 
-const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+]);
 
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 15 * 1024 * 1024, // 15 MB
+    fileSize: 20 * 1024 * 1024, // 20 MB
     files: 1,
   },
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
-      cb(new Error('Unsupported file format. Please upload JPG, PNG, or WEBP images.'));
+      cb(new Error('Unsupported file format. Please upload JPG, PNG, WEBP, or AVIF images.'));
       return;
     }
     cb(null, true);
@@ -56,8 +65,24 @@ function getClientIp(req: Request): string {
   return req.ip || 'unknown';
 }
 
+function isHttpsRequest(req: Request): boolean {
+  const xfProto = req.headers['x-forwarded-proto'];
+  const protoStr = Array.isArray(xfProto) ? xfProto[0] : xfProto;
+  if (req.secure || (protoStr && protoStr.split(',')[0].trim().toLowerCase() === 'https')) {
+    return true;
+  }
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.startsWith('https://')) {
+    return true;
+  }
+  if ((process.env.APP_URL || '').startsWith('https://')) {
+    return true;
+  }
+  return false;
+}
+
 function cookieOptions(req: Request, maxAgeMs: number) {
-  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const isHttps = isHttpsRequest(req);
   return {
     httpOnly: true,
     secure: isHttps,
@@ -69,7 +94,7 @@ function cookieOptions(req: Request, maxAgeMs: number) {
 }
 
 function clearCookieHelper(req: Request, res: Response, name: string): void {
-  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const isHttps = isHttpsRequest(req);
   res.clearCookie(name, {
     httpOnly: true,
     secure: isHttps,
@@ -79,17 +104,22 @@ function clearCookieHelper(req: Request, res: Response, name: string): void {
   });
 }
 
-function extractAuthToken(req: Request): string | null {
+function extractAuthTokenCandidates(req: Request): {
+  tokens: string[];
+  hasAuthCookie: boolean;
+} {
+  const tokens: string[] = [];
   const header = req.headers.authorization;
   if (header && header.startsWith('Bearer ')) {
     const bearer = header.slice(7).trim();
-    if (bearer) return bearer;
+    if (bearer) tokens.push(bearer);
   }
   const cookies = (req as Request & { cookies?: Record<string, string> }).cookies;
-  if (cookies && cookies[AUTH_COOKIE_NAME]) {
-    return cookies[AUTH_COOKIE_NAME];
+  const cookieToken = cookies?.[AUTH_COOKIE_NAME]?.trim() || '';
+  if (cookieToken && !tokens.includes(cookieToken)) {
+    tokens.push(cookieToken);
   }
-  return null;
+  return { tokens, hasAuthCookie: Boolean(cookieToken) };
 }
 
 function extractFamilyToken(req: Request): string | null {
@@ -104,25 +134,51 @@ function extractFamilyToken(req: Request): string | null {
   return null;
 }
 
-async function resolveAuthenticatedUser(req: Request): Promise<UserProfile | null> {
-  const token = extractAuthToken(req);
-  if (!token) return null;
+function getRequestedCalendarId(req: Request): string | undefined {
+  const fromQuery = typeof req.query.calendarId === 'string' ? req.query.calendarId.trim() : '';
+  if (fromQuery) return fromQuery;
+  const fromHeader = req.headers['x-calendar-id'];
+  if (typeof fromHeader === 'string' && fromHeader.trim()) return fromHeader.trim();
+  const bodyCalId =
+    req.body && typeof (req.body as { calendarId?: unknown }).calendarId === 'string'
+      ? ((req.body as { calendarId?: string }).calendarId || '').trim()
+      : '';
+  return bodyCalId || undefined;
+}
 
-  const localPayload = verifyToken(token);
-  if (localPayload && ['admin', 'parent', 'family_member'].includes(localPayload.role)) {
-    const profile = await repository.getUserProfile(localPayload.sub);
-    if (profile) return profile;
-    return {
-      id: localPayload.sub,
-      full_name: localPayload.fullName || '',
-      email: localPayload.email || '',
-      role: localPayload.role as UserProfile['role'],
-    };
+async function resolveAuthenticatedUser(req: Request): Promise<UserProfile | null> {
+  const { tokens } = extractAuthTokenCandidates(req);
+  if (tokens.length === 0) return null;
+
+  let lastDbError: Error | null = null;
+
+  for (const token of tokens) {
+    const localPayload = verifyToken(token);
+    if (
+      localPayload &&
+      ['admin', 'parent', 'editor', 'family_member'].includes(localPayload.role)
+    ) {
+      try {
+        const profile = await repository.getUserProfile(localPayload.sub);
+        if (profile) return profile;
+      } catch (err) {
+        lastDbError = err as Error;
+      }
+      continue;
+    }
+
+    if (isSupabaseBackendConfigured()) {
+      try {
+        const sbUser = await repository.verifySupabaseUserToken(token);
+        if (sbUser) return sbUser;
+      } catch (err) {
+        lastDbError = err as Error;
+      }
+    }
   }
 
-  if (isSupabaseBackendConfigured()) {
-    const sbUser = await repository.verifySupabaseUserToken(token);
-    if (sbUser) return sbUser;
+  if (lastDbError) {
+    throw lastDbError;
   }
 
   return null;
@@ -192,9 +248,17 @@ async function requireStudioRead(
       res.status(401).json({ error: 'Unauthorized. Please sign in.' });
       return;
     }
-    if (user.role !== 'admin' && user.role !== 'parent') {
-      res.status(403).json({ error: 'Forbidden: administrator or parent access required.' });
+    if (user.role !== 'admin' && user.role !== 'parent' && user.role !== 'editor') {
+      res.status(403).json({ error: 'Forbidden: studio access required.' });
       return;
+    }
+    const calendarId = getRequestedCalendarId(req);
+    if (calendarId) {
+      const canAccess = await repository.canEditCalendarContent(calendarId, user);
+      if (!canAccess) {
+        res.status(403).json({ error: 'Forbidden: you do not have access to this calendar studio.' });
+        return;
+      }
     }
     req.authUser = user;
     next();
@@ -214,13 +278,84 @@ async function requireAdminOnly(
       res.status(401).json({ error: 'Unauthorized. Please sign in as administrator.' });
       return;
     }
+    const calendarId = getRequestedCalendarId(req);
     if (user.role !== 'admin') {
-      res.status(403).json({ error: 'Forbidden: only administrators can perform this action.' });
+      // Allow calendar owners (e.g., parent who created their own calendar) to manage it
+      const settings = await repository.getCalendarSettings(calendarId);
+      const isCalendarOwner = Boolean(settings.owner_id && settings.owner_id === user.id);
+      if (!isCalendarOwner) {
+        res.status(403).json({ error: 'Forbidden: only calendar owners or administrators can perform this action.' });
+        return;
+      }
+    }
+    req.authUser = user;
+    next();
+  } catch (err) {
+    const msg = (err as Error).message || '';
+    if (msg === 'Calendar not found.') {
+      res.status(404).json({ error: msg });
+      return;
+    }
+    res.status(401).json({ error: 'Authentication verification failed.' });
+  }
+}
+
+async function requireContentEditor(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Unauthorized. Please sign in.' });
+      return;
+    }
+    const settings = await repository.getCalendarSettings(getRequestedCalendarId(req));
+    const allowed = await repository.canEditCalendarContent(settings.id, user);
+    if (!allowed) {
+      res.status(403).json({ error: 'Forbidden: you do not have edit access to this calendar.' });
       return;
     }
     req.authUser = user;
     next();
-  } catch {
+  } catch (err) {
+    const msg = (err as Error).message || '';
+    if (msg === 'Calendar not found.') {
+      res.status(404).json({ error: msg });
+      return;
+    }
+    res.status(401).json({ error: 'Authentication verification failed.' });
+  }
+}
+
+async function requireThemeCustomizer(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Unauthorized. Please sign in.' });
+      return;
+    }
+    const settings = await repository.getCalendarSettings(getRequestedCalendarId(req));
+    const allowed = await repository.canCustomizeCalendar(settings.id, user);
+    if (!allowed) {
+      res.status(403).json({
+        error: 'Forbidden: you do not have permission to customize this calendar theme.',
+      });
+      return;
+    }
+    req.authUser = user;
+    next();
+  } catch (err) {
+    const msg = (err as Error).message || '';
+    if (msg === 'Calendar not found.') {
+      res.status(404).json({ error: msg });
+      return;
+    }
     res.status(401).json({ error: 'Authentication verification failed.' });
   }
 }
@@ -237,7 +372,10 @@ function runMigrationOnce(): Promise<void> {
 }
 
 export async function createApiApp(): Promise<Express> {
-  await runMigrationOnce();
+  // Start schema check/migration in background so port binding & health checks never block
+  void runMigrationOnce().catch((err) => {
+    console.warn('Background schema migration skipped:', (err as Error).message);
+  });
 
   const app = express();
   app.set('trust proxy', 1);
@@ -267,7 +405,7 @@ export async function createApiApp(): Promise<Express> {
   });
 
   // ---------------------------------------------------------------------------
-  // Health Check & Runtime Public Supabase Config
+  // Health Check & Runtime Public Supabase Config (Instant response)
   // ---------------------------------------------------------------------------
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -297,16 +435,32 @@ export async function createApiApp(): Promise<Express> {
     res.json({ supabaseUrl, supabaseAnonKey });
   });
 
+  // Ensure any DB-backed API call waits for migration check if still in progress
+  app.use('/api', (_req, _res, next) => {
+    runMigrationOnce()
+      .then(() => next())
+      .catch(() => next());
+  });
+
   // ---------------------------------------------------------------------------
   // Authentication & Registration Routes
   // ---------------------------------------------------------------------------
   app.get('/api/auth/status', async (req, res) => {
     try {
-      const [state, user, settings] = await Promise.all([
+      const { hasAuthCookie } = extractAuthTokenCandidates(req);
+      let authError: string | undefined;
+      let user: UserProfile | null = null;
+
+      const [state, settings] = await Promise.all([
         repository.getAdminAuthState(),
-        resolveAuthenticatedUser(req),
         repository.getCalendarSettings(),
       ]);
+
+      try {
+        user = await resolveAuthenticatedUser(req);
+      } catch (err) {
+        authError = (err as Error).message || 'Failed to verify session against user profiles.';
+      }
 
       let hasFamilyAccess = false;
       if (user) {
@@ -321,13 +475,67 @@ export async function createApiApp(): Promise<Express> {
         hasFamilyAccess = fam.valid;
       }
 
+      res.setHeader('Cache-Control', 'no-store');
       res.json({
         authenticated: Boolean(user),
+        hasAuthCookie,
         hasFamilyAccess,
         needsSetup: state.needsSetup,
         supabaseConfigured: state.supabaseConfigured,
         user,
+        ...(authError ? { authError } : {}),
       });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/auth/session', async (req, res) => {
+    try {
+      const { accessToken, rememberMe } = (req.body || {}) as {
+        accessToken?: string;
+        rememberMe?: boolean;
+      };
+      const bearerHeader = req.headers.authorization;
+      const bearerToken =
+        bearerHeader && bearerHeader.startsWith('Bearer ')
+          ? bearerHeader.slice(7).trim()
+          : '';
+      const candidateToken = (accessToken || bearerToken || '').trim();
+
+      if (!candidateToken) {
+        res.status(400).json({ error: 'Access token is required to establish session.' });
+        return;
+      }
+
+      let user: UserProfile | null = null;
+      const localPayload = verifyToken(candidateToken);
+      if (
+        localPayload &&
+        ['admin', 'parent', 'editor', 'family_member'].includes(localPayload.role)
+      ) {
+        user = await repository.getUserProfile(localPayload.sub);
+      } else if (isSupabaseBackendConfigured()) {
+        user = await repository.verifySupabaseUserToken(candidateToken);
+      }
+
+      if (!user) {
+        res.status(401).json({ error: 'Session token could not be verified. Please sign in again.' });
+        return;
+      }
+
+      const ttlSeconds = rememberMe === false ? 60 * 60 * 24 * 7 : 60 * 60 * 24 * 30;
+      const sessionToken = signToken(
+        {
+          sub: user.id,
+          email: user.email,
+          fullName: user.full_name,
+          role: user.role,
+        },
+        ttlSeconds
+      );
+      res.cookie(AUTH_COOKIE_NAME, sessionToken, cookieOptions(req, ttlSeconds * 1000));
+      res.json({ token: sessionToken, user });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
@@ -646,12 +854,12 @@ export async function createApiApp(): Promise<Express> {
     }
 
     try {
-      const { password } = req.body as { password?: string };
+      const { password, calendarId } = req.body as { password?: string; calendarId?: string };
       if (!password) {
         res.status(400).json({ error: 'Please enter the family passphrase.' });
         return;
       }
-      const result = await repository.verifyFamilyPassword(password);
+      const result = await repository.verifyFamilyPassword(password, calendarId);
       if (!result.valid) {
         res.status(401).json({ error: 'Incorrect family passphrase.' });
         return;
@@ -661,7 +869,7 @@ export async function createApiApp(): Promise<Express> {
         60 * 60 * 24 * 14
       );
       res.cookie(FAMILY_COOKIE_NAME, familyToken, cookieOptions(req, 1000 * 60 * 60 * 24 * 14));
-      res.json({ token: familyToken });
+      res.json({ token: familyToken, calendarId: result.calendarId });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
@@ -673,29 +881,93 @@ export async function createApiApp(): Promise<Express> {
   });
 
   // ---------------------------------------------------------------------------
-  // Private Calendar Data API (Strictly Authorized + Date-Enforced)
+  // Multi-Calendar Listing & Creation Routes
+  // ---------------------------------------------------------------------------
+  app.get('/api/calendars', requireAuthenticated, async (req: AuthenticatedRequest, res) => {
+    try {
+      const calendars = await repository.listUserCalendars(req.authUser!);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ calendars });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/calendars', requireStudioRead, async (req: AuthenticatedRequest, res) => {
+    try {
+      const body = req.body as {
+        calendar_title?: string;
+        baby_name?: string;
+        calendar_year?: number;
+        start_date?: string;
+        end_date?: string;
+        timezone?: string;
+        total_days?: number;
+        hero_title?: string;
+        hero_subtitle?: string;
+        theme_id?: ThemeId;
+      };
+      if (!body.calendar_title || body.calendar_title.trim().length < 2) {
+        res.status(400).json({ error: 'Calendar title must be at least 2 characters.' });
+        return;
+      }
+      const result = await repository.createCalendar(
+        {
+          calendar_title: body.calendar_title.trim(),
+          baby_name: body.baby_name?.trim(),
+          calendar_year: body.calendar_year,
+          start_date: body.start_date,
+          end_date: body.end_date,
+          timezone: body.timezone,
+          total_days: body.total_days,
+          hero_title: body.hero_title?.trim(),
+          hero_subtitle: body.hero_subtitle?.trim(),
+          theme_id: body.theme_id,
+        },
+        req.authUser!
+      );
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Private Calendar Data API (Strictly Authorized + Date-Enforced + Per-Calendar Themes)
   // ---------------------------------------------------------------------------
   const handleCalendarRequest = async (req: Request, res: Response) => {
     try {
-      const settings = await repository.getCalendarSettings();
-      const serverToday = getTodayInTimezone(settings.timezone);
-
-      // Cross-calendar tampering defense if ?calendarId=... is passed
       const requestedCalendarId =
         typeof req.query.calendarId === 'string' ? req.query.calendarId.trim() : '';
-      if (requestedCalendarId && requestedCalendarId !== settings.id) {
-        res.status(403).json({ error: 'Forbidden: you are not authorized to access this calendar.' });
-        return;
+
+      const rawFamToken = extractFamilyToken(req);
+      const parsedFam = rawFamToken ? verifyToken(rawFamToken) : null;
+      const targetCalendarId =
+        requestedCalendarId ||
+        (parsedFam?.calendarId ? parsedFam.calendarId : undefined);
+
+      let settings;
+      try {
+        settings = await repository.getCalendarSettings(targetCalendarId);
+      } catch (err) {
+        const msg = (err as Error).message || '';
+        if (msg === 'Calendar not found.') {
+          res.status(404).json({ error: msg });
+          return;
+        }
+        throw err;
       }
 
+      const serverToday = getTodayInTimezone(settings.timezone);
       const authUser = await resolveAuthenticatedUser(req);
       let hasAccess = false;
       let accessReason: string | undefined;
 
       if (authUser) {
-        if (authUser.role === 'admin' || authUser.role === 'parent') {
+        const isEditorOrOwner = await repository.canEditCalendarContent(settings.id, authUser);
+        if (isEditorOrOwner) {
           hasAccess = true;
-        } else if (authUser.role === 'family_member') {
+        } else {
           hasAccess = await repository.hasActiveMemberAccess(settings.id, authUser.id);
         }
       }
@@ -708,10 +980,10 @@ export async function createApiApp(): Promise<Express> {
         }
       }
 
-      // Strict private access rule: calendar content MUST NOT be publicly accessible
-      // without a valid invitation session, active family membership, or admin/parent session.
+      const canBypassDisabled =
+        authUser !== null && (await repository.canEditCalendarContent(settings.id, authUser));
       const requiresAccess = !settings.public_calendar_enabled
-        ? !(authUser?.role === 'admin' || authUser?.role === 'parent')
+        ? !canBypassDisabled
         : !hasAccess;
 
       const effectiveAccessMode =
@@ -733,9 +1005,23 @@ export async function createApiApp(): Promise<Express> {
         snow_enabled: settings.snow_enabled,
       };
 
+      const fullTheme = await repository.getCalendarTheme(settings.id, 'public');
       res.setHeader('Cache-Control', 'no-store');
 
       if (requiresAccess) {
+        // Strip private uploaded custom background URLs until visitor is authorized
+        const safeLockedTheme: CalendarThemeConfig = {
+          ...fullTheme,
+          background_type:
+            fullTheme.background_type === 'image' ? 'theme' : fullTheme.background_type,
+          background_image_url: null,
+          background_fallback_url: null,
+          background_mobile_variant_url: null,
+          mobile_background_image_url: null,
+          mobile_background_fallback_url: null,
+          has_desktop_image: false,
+          has_mobile_image: false,
+        };
         const lockedPayload: PublicCalendarResponse = {
           requires_access: true,
           access_mode: effectiveAccessMode,
@@ -744,6 +1030,7 @@ export async function createApiApp(): Promise<Express> {
           timezone: settings.timezone,
           access_reason: accessReason,
           calendar: baseCalendar,
+          theme: safeLockedTheme,
           days: [],
         };
         if (req.path === '/api/calendar') {
@@ -759,7 +1046,6 @@ export async function createApiApp(): Promise<Express> {
 
       const allDays = await repository.getPublicDaysWithSignedUrls(settings);
 
-      // NEVER expose photos, titles, captions, or messages for future or unpublished days
       const sanitizedDays: PublicCalendarDay[] = allDays.map((day) => {
         const unlocked = isDateUnlocked(day.scheduled_date, settings.timezone);
         const isToday = isTodayInTimezone(day.scheduled_date, settings.timezone);
@@ -804,6 +1090,7 @@ export async function createApiApp(): Promise<Express> {
         server_today: serverToday,
         timezone: settings.timezone,
         calendar: baseCalendar,
+        theme: fullTheme,
         days: sanitizedDays,
       };
 
@@ -817,7 +1104,7 @@ export async function createApiApp(): Promise<Express> {
   app.get('/api/calendar', handleCalendarRequest);
 
   // ---------------------------------------------------------------------------
-  // Signed Private Media Delivery Route (Local Persistent Mode)
+  // Signed Private Media Delivery Routes (Local Persistent Mode)
   // ---------------------------------------------------------------------------
   app.get('/api/media/:dayId/:variant', async (req, res) => {
     try {
@@ -853,7 +1140,7 @@ export async function createApiApp(): Promise<Express> {
       }
 
       if (scope === 'public') {
-        const settings = await repository.getCalendarSettings();
+        const settings = await repository.getCalendarSettings(day.calendar_id);
         const unlocked = isDateUnlocked(day.scheduled_date, settings.timezone);
         const published = day.status === 'published' || (day.status === 'scheduled' && unlocked);
         if (!unlocked || !published) {
@@ -876,22 +1163,90 @@ export async function createApiApp(): Promise<Express> {
     }
   });
 
-  // ---------------------------------------------------------------------------
-  // Admin Dashboard & Management API Routes (Strict RBAC)
-  // ---------------------------------------------------------------------------
-  app.get('/api/admin/overview', requireStudioRead, async (_req, res) => {
+  app.get('/api/bg-media/:calendarId/:variant', async (req, res) => {
     try {
-      const [stats, settings, days, recentActivity] = await Promise.all([
-        repository.getDashboardStats(),
-        repository.getCalendarSettings(),
-        repository.getAdminDays(),
-        repository.listRecentActivity(10),
+      const { calendarId, variant } = req.params;
+      const exp = String(req.query.exp || '');
+      const scope = String(req.query.scope || '');
+      const sig = String(req.query.sig || '');
+
+      const validVariants: BackgroundMediaVariant[] = [
+        'desktop-webp',
+        'desktop-fallback',
+        'desktop-mobile',
+        'mobile-webp',
+        'mobile-fallback',
+      ];
+      if (!validVariants.includes(variant as BackgroundMediaVariant)) {
+        res.status(400).send('Invalid background variant');
+        return;
+      }
+      if (scope !== 'public' && scope !== 'admin') {
+        res.status(403).send('Forbidden');
+        return;
+      }
+
+      const relPath = await repository.getBackgroundMediaFilePath(
+        calendarId,
+        variant as BackgroundMediaVariant
+      );
+      if (!relPath) {
+        res.status(404).send('Background image not found');
+        return;
+      }
+
+      if (
+        !verifyBackgroundMediaSignature(
+          calendarId,
+          variant as BackgroundMediaVariant,
+          relPath,
+          scope,
+          exp,
+          sig
+        )
+      ) {
+        res.status(403).send('Expired or invalid signature');
+        return;
+      }
+
+      const absPath = resolveSafeUploadPath(relPath);
+      if (!fs.existsSync(absPath)) {
+        res.status(404).send('File missing on disk');
+        return;
+      }
+
+      res.setHeader(
+        'Content-Type',
+        relPath.endsWith('.webp') ? 'image/webp' : 'image/jpeg'
+      );
+      res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+      res.sendFile(absPath);
+    } catch {
+      res.status(403).send('Forbidden');
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Admin Dashboard, Themes & Management API Routes (Strict RBAC + Per-Calendar Auth)
+  // ---------------------------------------------------------------------------
+  app.get('/api/admin/overview', requireStudioRead, async (req: AuthenticatedRequest, res) => {
+    try {
+      const calId = getRequestedCalendarId(req);
+      const [stats, settings, days, recentActivity, theme] = await Promise.all([
+        repository.getDashboardStats(calId),
+        repository.getCalendarSettings(calId),
+        repository.getAdminDays(calId),
+        repository.listRecentActivity(10, calId),
+        repository.getCalendarTheme(calId, 'admin'),
       ]);
+      const canCustomizeTheme = await repository.canCustomizeCalendar(settings.id, req.authUser!);
       res.json({
         stats,
         settings,
         days,
         recentActivity,
+        theme,
+        canCustomizeTheme,
         serverToday: getTodayInTimezone(settings.timezone),
       });
     } catch (err) {
@@ -899,16 +1254,16 @@ export async function createApiApp(): Promise<Express> {
     }
   });
 
-  app.get('/api/admin/days', requireStudioRead, async (_req, res) => {
+  app.get('/api/admin/days', requireStudioRead, async (req, res) => {
     try {
-      const days = await repository.getAdminDays();
+      const days = await repository.getAdminDays(getRequestedCalendarId(req));
       res.json({ days });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
   });
 
-  app.put('/api/admin/days/:dayNumber', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
+  app.put('/api/admin/days/:dayNumber', requireContentEditor, async (req: AuthenticatedRequest, res) => {
     try {
       const dayNumber = Number(req.params.dayNumber);
       if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 31) {
@@ -933,7 +1288,8 @@ export async function createApiApp(): Promise<Express> {
       const updated = await repository.updateDayContent(
         dayNumber,
         { photo_title, message, caption, scheduled_date, status },
-        req.authUser!.id
+        req.authUser!.id,
+        getRequestedCalendarId(req)
       );
       res.json({ day: updated });
     } catch (err) {
@@ -941,7 +1297,7 @@ export async function createApiApp(): Promise<Express> {
     }
   });
 
-  app.post('/api/admin/days/:dayNumber/photo', requireAdminOnly, (req: AuthenticatedRequest, res) => {
+  app.post('/api/admin/days/:dayNumber/photo', requireContentEditor, (req: AuthenticatedRequest, res) => {
     upload.single('photo')(req, res, async (uploadErr) => {
       if (uploadErr) {
         res.status(400).json({ error: uploadErr.message });
@@ -974,7 +1330,8 @@ export async function createApiApp(): Promise<Express> {
             status: body.status,
             allowDuplicate: body.allowDuplicate === 'true',
           },
-          req.authUser!.id
+          req.authUser!.id,
+          getRequestedCalendarId(req)
         );
         res.status(201).json(result);
       } catch (err) {
@@ -988,37 +1345,45 @@ export async function createApiApp(): Promise<Express> {
     });
   });
 
-  app.delete('/api/admin/days/:dayNumber/photo', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
+  app.delete('/api/admin/days/:dayNumber/photo', requireContentEditor, async (req: AuthenticatedRequest, res) => {
     try {
       const dayNumber = Number(req.params.dayNumber);
       if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 31) {
         res.status(400).json({ error: 'Invalid day number' });
         return;
       }
-      const day = await repository.deleteDayPhoto(dayNumber, req.authUser!.id);
+      const day = await repository.deleteDayPhoto(
+        dayNumber,
+        req.authUser!.id,
+        getRequestedCalendarId(req)
+      );
       res.json({ day });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
   });
 
-  app.delete('/api/admin/days/:dayNumber', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
+  app.delete('/api/admin/days/:dayNumber', requireContentEditor, async (req: AuthenticatedRequest, res) => {
     try {
       const dayNumber = Number(req.params.dayNumber);
       if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 31) {
         res.status(400).json({ error: 'Invalid day number' });
         return;
       }
-      const day = await repository.resetDayContent(dayNumber, req.authUser!.id);
+      const day = await repository.resetDayContent(
+        dayNumber,
+        req.authUser!.id,
+        getRequestedCalendarId(req)
+      );
       res.json({ day });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
   });
 
-  app.get('/api/admin/settings', requireStudioRead, async (_req, res) => {
+  app.get('/api/admin/settings', requireStudioRead, async (req, res) => {
     try {
-      const settings = await repository.getCalendarSettings();
+      const settings = await repository.getCalendarSettings(getRequestedCalendarId(req));
       res.json({ settings });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
@@ -1048,8 +1413,94 @@ export async function createApiApp(): Promise<Express> {
         res.status(400).json({ error: 'Invalid access mode' });
         return;
       }
-      const settings = await repository.updateSettings(body, req.authUser!.id);
+      const settings = await repository.updateSettings(
+        body,
+        req.authUser!.id,
+        getRequestedCalendarId(req)
+      );
       res.json({ settings });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Theme & Custom Background Builder Routes
+  // ---------------------------------------------------------------------------
+  app.get('/api/admin/theme', requireStudioRead, async (req: AuthenticatedRequest, res) => {
+    try {
+      const calId = getRequestedCalendarId(req);
+      const theme = await repository.getCalendarTheme(calId, 'admin');
+      const canCustomize = await repository.canCustomizeCalendar(theme.calendar_id, req.authUser!);
+      res.json({ theme, canCustomize });
+    } catch (err) {
+      const msg = (err as Error).message || '';
+      res.status(msg === 'Calendar not found.' ? 404 : 500).json({ error: msg });
+    }
+  });
+
+  app.put('/api/admin/theme', requireThemeCustomizer, async (req: AuthenticatedRequest, res) => {
+    try {
+      const calId = getRequestedCalendarId(req);
+      const body = (req.body || {}) as Partial<CalendarThemeConfig>;
+      const theme = await repository.updateCalendarTheme(calId, body, req.authUser!.id);
+      res.json({ theme });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/theme/reset', requireThemeCustomizer, async (req: AuthenticatedRequest, res) => {
+    try {
+      const calId = getRequestedCalendarId(req);
+      const { theme_id } = (req.body || {}) as { theme_id?: ThemeId };
+      const theme = await repository.resetCalendarTheme(calId, theme_id, req.authUser!.id);
+      res.json({ theme });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/theme/background', requireThemeCustomizer, (req: AuthenticatedRequest, res) => {
+    upload.single('image')(req, res, async (uploadErr) => {
+      if (uploadErr) {
+        res.status(400).json({ error: uploadErr.message });
+        return;
+      }
+      try {
+        const deviceRaw =
+          typeof req.query.device === 'string'
+            ? req.query.device
+            : typeof (req.body as { device?: string })?.device === 'string'
+              ? (req.body as { device?: string }).device
+              : 'desktop';
+        const device = deviceRaw === 'mobile' ? 'mobile' : 'desktop';
+        if (!req.file || !req.file.buffer) {
+          res.status(400).json({ error: 'No background image file provided' });
+          return;
+        }
+        const theme = await repository.uploadCalendarBackground(
+          getRequestedCalendarId(req),
+          device,
+          req.file.buffer,
+          req.authUser!.id
+        );
+        res.status(201).json({ theme });
+      } catch (err) {
+        res.status(400).json({ error: (err as Error).message });
+      }
+    });
+  });
+
+  app.delete('/api/admin/theme/background', requireThemeCustomizer, async (req: AuthenticatedRequest, res) => {
+    try {
+      const device = req.query.device === 'mobile' ? 'mobile' : 'desktop';
+      const theme = await repository.deleteCalendarBackground(
+        getRequestedCalendarId(req),
+        device,
+        req.authUser!.id
+      );
+      res.json({ theme });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
@@ -1058,9 +1509,9 @@ export async function createApiApp(): Promise<Express> {
   // ---------------------------------------------------------------------------
   // Admin Invitations & Family Members Routes
   // ---------------------------------------------------------------------------
-  app.get('/api/admin/invitations', requireAdminOnly, async (_req, res) => {
+  app.get('/api/admin/invitations', requireAdminOnly, async (req, res) => {
     try {
-      const invitations = await repository.listFamilyInvitations();
+      const invitations = await repository.listFamilyInvitations(getRequestedCalendarId(req));
       res.json({ invitations });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
@@ -1080,6 +1531,7 @@ export async function createApiApp(): Promise<Express> {
         return;
       }
       const result = await repository.createFamilyInvitation({
+        calendar_id: getRequestedCalendarId(req),
         invited_name: body.invited_name,
         invited_email: body.invited_email,
         expires_in_days: body.expires_in_days,
@@ -1094,7 +1546,11 @@ export async function createApiApp(): Promise<Express> {
 
   app.post('/api/admin/invitations/:id/resend', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
     try {
-      const result = await repository.resendFamilyInvitation(req.params.id, req.authUser!.id);
+      const result = await repository.resendFamilyInvitation(
+        req.params.id,
+        req.authUser!.id,
+        getRequestedCalendarId(req)
+      );
       res.json(result);
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
@@ -1103,7 +1559,11 @@ export async function createApiApp(): Promise<Express> {
 
   app.post('/api/admin/invitations/:id/revoke', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
     try {
-      await repository.revokeFamilyInvitation(req.params.id, req.authUser!.id);
+      await repository.revokeFamilyInvitation(
+        req.params.id,
+        req.authUser!.id,
+        getRequestedCalendarId(req)
+      );
       res.json({ ok: true });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
@@ -1112,7 +1572,11 @@ export async function createApiApp(): Promise<Express> {
 
   app.delete('/api/admin/invitations/:id', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
     try {
-      await repository.revokeFamilyInvitation(req.params.id, req.authUser!.id);
+      await repository.revokeFamilyInvitation(
+        req.params.id,
+        req.authUser!.id,
+        getRequestedCalendarId(req)
+      );
       res.json({ ok: true });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
@@ -1120,9 +1584,9 @@ export async function createApiApp(): Promise<Express> {
   });
 
   // Backward-compatible legacy alias routes
-  app.get('/api/admin/invites', requireAdminOnly, async (_req, res) => {
+  app.get('/api/admin/invites', requireAdminOnly, async (req, res) => {
     try {
-      const invites = await repository.listFamilyInvitations();
+      const invites = await repository.listFamilyInvitations(getRequestedCalendarId(req));
       res.json({ invites });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
@@ -1133,6 +1597,7 @@ export async function createApiApp(): Promise<Express> {
     try {
       const { label } = req.body as { label?: string };
       const result = await repository.createFamilyInvitation({
+        calendar_id: getRequestedCalendarId(req),
         invited_name: label || 'Family Invitation',
         created_by: req.authUser!.id,
       });
@@ -1144,7 +1609,11 @@ export async function createApiApp(): Promise<Express> {
 
   app.delete('/api/admin/invites/:id', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
     try {
-      await repository.revokeFamilyInvitation(req.params.id, req.authUser!.id);
+      await repository.revokeFamilyInvitation(
+        req.params.id,
+        req.authUser!.id,
+        getRequestedCalendarId(req)
+      );
       res.json({ ok: true });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
@@ -1152,9 +1621,9 @@ export async function createApiApp(): Promise<Express> {
   });
 
   // Family Members routes
-  app.get('/api/admin/members', requireAdminOnly, async (_req, res) => {
+  app.get('/api/admin/members', requireAdminOnly, async (req, res) => {
     try {
-      const members = await repository.listCalendarMembers();
+      const members = await repository.listCalendarMembers(getRequestedCalendarId(req));
       res.json({ members });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
@@ -1163,7 +1632,11 @@ export async function createApiApp(): Promise<Express> {
 
   app.post('/api/admin/members/:id/revoke', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
     try {
-      await repository.revokeMemberAccess(req.params.id, req.authUser!.id);
+      await repository.revokeMemberAccess(
+        req.params.id,
+        req.authUser!.id,
+        getRequestedCalendarId(req)
+      );
       res.json({ ok: true });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
@@ -1172,12 +1645,39 @@ export async function createApiApp(): Promise<Express> {
 
   app.patch('/api/admin/members/:id/role', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
     try {
-      const { role } = req.body as { role?: 'parent' | 'family_member' };
-      if (role !== 'parent' && role !== 'family_member') {
-        res.status(400).json({ error: 'Role must be parent or family_member' });
+      const { role } = req.body as { role?: 'parent' | 'editor' | 'family_member' };
+      if (role !== 'parent' && role !== 'editor' && role !== 'family_member') {
+        res.status(400).json({ error: 'Role must be parent, editor, or family_member' });
         return;
       }
-      await repository.updateMemberRole(req.params.id, role, req.authUser!.id);
+      await repository.updateMemberRole(
+        req.params.id,
+        role,
+        req.authUser!.id,
+        getRequestedCalendarId(req)
+      );
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.patch('/api/admin/members/:id/permissions', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
+    try {
+      const { role, can_customize_theme } = req.body as {
+        role?: 'parent' | 'editor' | 'family_member';
+        can_customize_theme?: boolean;
+      };
+      if (role !== undefined && !['parent', 'editor', 'family_member'].includes(role)) {
+        res.status(400).json({ error: 'Invalid member role' });
+        return;
+      }
+      await repository.updateMemberPermissions(
+        req.params.id,
+        { role, can_customize_theme },
+        req.authUser!.id,
+        getRequestedCalendarId(req)
+      );
       res.json({ ok: true });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
@@ -1186,7 +1686,11 @@ export async function createApiApp(): Promise<Express> {
 
   app.delete('/api/admin/members/:id', requireAdminOnly, async (req: AuthenticatedRequest, res) => {
     try {
-      await repository.removeMember(req.params.id, req.authUser!.id);
+      await repository.removeMember(
+        req.params.id,
+        req.authUser!.id,
+        getRequestedCalendarId(req)
+      );
       res.json({ ok: true });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
