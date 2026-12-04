@@ -215,10 +215,10 @@ export function FamilyInvitationsManager({
               className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#FAF8F3] border border-[#E8DED0] text-base sm:text-sm text-[#51483F]"
             >
               <option value={1}>1 device / use</option>
-              <option value={5}>Up to 5 uses</option>
               <option value={10}>Up to 10 uses</option>
               <option value={25}>Up to 25 uses</option>
               <option value={100}>Up to 100 uses</option>
+              <option value="unlimited">Unlimited</option>
             </select>
           </div>
         </div>
