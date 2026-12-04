@@ -493,7 +493,7 @@ export function createFamilyInvitation(
     invited_name?: string;
     invited_email?: string;
     expires_in_days?: number | null;
-    max_uses?: number;
+    max_uses?: number | null;
   },
   calendarId?: string
 ): Promise<{ invitation: FamilyInvitationRecord; rawToken: string }> {
