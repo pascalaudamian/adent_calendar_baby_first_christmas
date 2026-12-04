@@ -10,6 +10,8 @@ import type {
   AccessMode,
   CalendarThemeConfig,
   DayStatus,
+  GlobalAppearanceConfig,
+  GlobalThemeId,
   PublicCalendarDay,
   PublicCalendarResponse,
   ThemeId,
@@ -360,6 +362,30 @@ async function requireThemeCustomizer(
   }
 }
 
+async function requirePlatformAdmin(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Authentication required. Please sign in.' });
+      return;
+    }
+    if (user.role !== 'admin') {
+      res.status(403).json({
+        error: 'Forbidden: only authorized platform administrators can manage Global Appearance & Brand Studio.',
+      });
+      return;
+    }
+    req.authUser = user;
+    next();
+  } catch {
+    res.status(401).json({ error: 'Authentication verification failed.' });
+  }
+}
+
 let migrationOncePromise: Promise<void> | null = null;
 function runMigrationOnce(): Promise<void> {
   if (!migrationOncePromise) {
@@ -586,13 +612,15 @@ export async function createApiApp(): Promise<Express> {
     }
 
     try {
-      const { fullName, email, password, acceptedTerms, inviteToken } = req.body as {
-        fullName?: string;
-        email?: string;
-        password?: string;
-        acceptedTerms?: boolean;
-        inviteToken?: string;
-      };
+      const { fullName, email, password, acceptedTerms, inviteToken, deferInviteAccept } =
+        req.body as {
+          fullName?: string;
+          email?: string;
+          password?: string;
+          acceptedTerms?: boolean;
+          inviteToken?: string;
+          deferInviteAccept?: boolean;
+        };
 
       if (!fullName || fullName.trim().length < 2) {
         res.status(400).json({ error: 'Please enter your full name.' });
@@ -616,6 +644,7 @@ export async function createApiApp(): Promise<Express> {
         email,
         password,
         inviteToken,
+        deferInviteAccept: Boolean(deferInviteAccept),
       });
 
       if (result.requiresEmailVerification) {
@@ -787,7 +816,23 @@ export async function createApiApp(): Promise<Express> {
 
     try {
       const authUser = await resolveAuthenticatedUser(req);
-      const accepted = await repository.acceptInvitation(req.params.token || '', authUser);
+      if (!authUser) {
+        res.status(401).json({
+          error: 'Please sign in or create a family account to accept this invitation.',
+          code: 'AUTH_REQUIRED',
+        });
+        return;
+      }
+
+      const body = (req.body || {}) as { displayName?: unknown };
+      const displayName =
+        typeof body.displayName === 'string' ? body.displayName : '';
+
+      const accepted = await repository.acceptInvitation(
+        req.params.token || '',
+        authUser,
+        displayName
+      );
       const familyToken = signToken(
         {
           sub: accepted.memberId,
@@ -807,7 +852,18 @@ export async function createApiApp(): Promise<Express> {
         invitedName: accepted.invitedName,
       });
     } catch (err) {
-      res.status(401).json({ error: (err as Error).message });
+      const msg = (err as Error).message || 'Unable to accept invitation.';
+      const lower = msg.toLowerCase();
+      const status = lower.includes('revoked')
+        ? 403
+        : lower.includes('expired')
+        ? 410
+        : lower.includes('maximum number of uses')
+        ? 409
+        : lower.includes('invalid')
+        ? 404
+        : 400;
+      res.status(status).json({ error: msg });
     }
   });
 
@@ -820,13 +876,28 @@ export async function createApiApp(): Promise<Express> {
     }
 
     try {
-      const { inviteToken } = req.body as { inviteToken?: string };
+      const { inviteToken, displayName } = (req.body || {}) as {
+        inviteToken?: string;
+        displayName?: unknown;
+      };
       if (!inviteToken) {
         res.status(400).json({ error: 'Invitation token is missing.' });
         return;
       }
       const authUser = await resolveAuthenticatedUser(req);
-      const accepted = await repository.acceptInvitation(inviteToken, authUser);
+      if (!authUser) {
+        res.status(401).json({
+          error: 'Please sign in or create a family account to accept this invitation.',
+          code: 'AUTH_REQUIRED',
+        });
+        return;
+      }
+      const cleanDisplayName = typeof displayName === 'string' ? displayName : '';
+      const accepted = await repository.acceptInvitation(
+        inviteToken,
+        authUser,
+        cleanDisplayName
+      );
       const familyToken = signToken(
         {
           sub: accepted.memberId,
@@ -839,9 +910,24 @@ export async function createApiApp(): Promise<Express> {
         60 * 60 * 24 * 14
       );
       res.cookie(FAMILY_COOKIE_NAME, familyToken, cookieOptions(req, 1000 * 60 * 60 * 24 * 14));
-      res.json({ token: familyToken, calendarId: accepted.calendarId });
+      res.json({
+        token: familyToken,
+        calendarId: accepted.calendarId,
+        invitedName: accepted.invitedName,
+      });
     } catch (err) {
-      res.status(401).json({ error: (err as Error).message });
+      const msg = (err as Error).message || 'Unable to accept invitation.';
+      const lower = msg.toLowerCase();
+      const status = lower.includes('revoked')
+        ? 403
+        : lower.includes('expired')
+        ? 410
+        : lower.includes('maximum number of uses')
+        ? 409
+        : lower.includes('invalid')
+        ? 404
+        : 400;
+      res.status(status).json({ error: msg });
     }
   });
 
@@ -1507,6 +1593,79 @@ export async function createApiApp(): Promise<Express> {
   });
 
   // ---------------------------------------------------------------------------
+  // Global Appearance & Brand Studio Routes (Platform Admin Only)
+  // ---------------------------------------------------------------------------
+  app.get('/api/global-appearance', async (_req, res) => {
+    try {
+      const data = await repository.getGlobalAppearance();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(data);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get('/api/admin/global-appearance', requirePlatformAdmin, async (_req, res) => {
+    try {
+      const data = await repository.getAdminGlobalAppearance();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(data);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.put('/api/admin/global-appearance', requirePlatformAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const body = (req.body || {}) as Partial<GlobalAppearanceConfig>;
+      const updated = await repository.updateGlobalAppearance(body, req.authUser!);
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/global-appearance/apply-theme', requirePlatformAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const { theme_id } = (req.body || {}) as { theme_id?: GlobalThemeId };
+      if (!theme_id || !['ruby-christmas', 'nordic-festive', 'candy-christmas'].includes(theme_id)) {
+        res.status(400).json({ error: 'Please select one of the valid global themes.' });
+        return;
+      }
+      const updated = await repository.applyGlobalTheme(theme_id, req.authUser!);
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/global-appearance/restore-previous', requirePlatformAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const updated = await repository.restorePreviousGlobalAppearance(req.authUser!);
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/global-appearance/reset', requirePlatformAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const { scope, theme_id } = (req.body || {}) as {
+        scope?: 'theme' | 'all';
+        theme_id?: GlobalThemeId;
+      };
+      const updated = await repository.resetGlobalAppearance(
+        scope === 'theme' ? 'theme' : 'all',
+        theme_id,
+        req.authUser!
+      );
+      res.json(updated);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
   // Admin Invitations & Family Members Routes
   // ---------------------------------------------------------------------------
   app.get('/api/admin/invitations', requireAdminOnly, async (req, res) => {
@@ -1524,18 +1683,39 @@ export async function createApiApp(): Promise<Express> {
         invited_name?: string;
         invited_email?: string;
         expires_in_days?: number | null;
-        max_uses?: number;
+        max_uses?: number | null | 'unlimited';
       };
-      if (body.invited_email && body.invited_email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.invited_email.trim())) {
+      if (
+        body.invited_email &&
+        body.invited_email.trim() &&
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.invited_email.trim())
+      ) {
         res.status(400).json({ error: 'Please provide a valid recipient email address.' });
         return;
       }
+
+      let normalizedMaxUses: number | null | undefined;
+      if (body.max_uses === null || body.max_uses === 'unlimited') {
+        normalizedMaxUses = null;
+      } else if (body.max_uses === undefined) {
+        normalizedMaxUses = undefined;
+      } else {
+        const parsed = Number(body.max_uses);
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 10000) {
+          res.status(400).json({
+            error: 'Max uses must be a whole number of at least 1, or Unlimited.',
+          });
+          return;
+        }
+        normalizedMaxUses = parsed;
+      }
+
       const result = await repository.createFamilyInvitation({
         calendar_id: getRequestedCalendarId(req),
         invited_name: body.invited_name,
         invited_email: body.invited_email,
         expires_in_days: body.expires_in_days,
-        max_uses: body.max_uses,
+        max_uses: normalizedMaxUses,
         created_by: req.authUser!.id,
       });
       res.status(201).json(result);
