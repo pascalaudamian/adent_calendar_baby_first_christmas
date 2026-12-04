@@ -14,6 +14,10 @@ import type {
   DashboardStats,
   DayStatus,
   FamilyInvitationRecord,
+  GlobalAppearanceConfig,
+  GlobalAppearanceHistoryRecord,
+  GlobalColorTokens,
+  GlobalThemeId,
   InvitationPreviewResponse,
   InvitationStatus,
   ThemeId,
@@ -25,6 +29,13 @@ import {
   getThemePreset,
   mergeThemeConfig,
 } from '../src/lib/themes.ts';
+import {
+  DEFAULT_GLOBAL_THEME_ID,
+  buildDefaultGlobalAppearance,
+  getGlobalThemeDefinition,
+  isValidHexColor,
+  mergeGlobalAppearance,
+} from '../src/lib/globalThemes.ts';
 import {
   hashSecret,
   sha256Hex,
@@ -90,6 +101,8 @@ interface LocalDatabase {
   familyInvitations?: InternalInvitationRecord[];
   members?: CalendarMemberRecord[];
   activityLogs?: ActivityLogRecord[];
+  globalAppearance?: GlobalAppearanceConfig;
+  globalAppearanceHistory?: GlobalAppearanceHistoryRecord[];
 }
 
 const DATA_DIR = process.env.VERCEL
@@ -262,12 +275,22 @@ function computeEffectiveInvitationStatus(inv: {
   revoked_at: string | null;
   expires_at: string | null;
   use_count: number;
-  max_uses: number;
+  max_uses: number | null;
 }): InvitationStatus {
   if (inv.revoked_at || inv.status === 'revoked') return 'revoked';
   if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) return 'expired';
   if (inv.status === 'accepted' || inv.use_count > 0) return 'accepted';
   return 'pending';
+}
+
+let localInviteQueue: Promise<void> = Promise.resolve();
+function withLocalInviteLock<T>(task: () => Promise<T> | T): Promise<T> {
+  const run = localInviteQueue.then(() => task());
+  localInviteQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
 }
 
 function buildInternalThemeFromDefaults(
@@ -616,6 +639,7 @@ export class CalendarRepository {
     email: string;
     password: string;
     inviteToken?: string;
+    deferInviteAccept?: boolean;
   }): Promise<{
     user: UserProfile;
     requiresEmailVerification: boolean;
@@ -704,54 +728,65 @@ export class CalendarRepository {
       const cal = await this.ensureSupabaseCalendarSeeded(sb);
       let linkedToCalendar = false;
 
-      // If registering with a valid invite token or matching an active pending invitation email, link member
-      if (input.inviteToken) {
-        try {
-          await this.acceptInvitation(input.inviteToken, {
-            id: userId,
-            full_name: cleanName,
-            email: normalizedEmail,
-            role: 'family_member',
-          });
-          linkedToCalendar = true;
-        } catch {
-          // ignore invalid optional invite token during signup
-        }
-      } else {
-        const { data: invitedByEmail } = await sb
-          .from('family_invitations')
-          .select('id, status, expires_at, revoked_at')
-          .eq('calendar_id', cal.id)
-          .ilike('invited_email', normalizedEmail)
-          .is('revoked_at', null)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        if (
-          invitedByEmail &&
-          (!invitedByEmail.expires_at ||
-            new Date(invitedByEmail.expires_at).getTime() > Date.now())
-        ) {
-          await sb.from('calendar_members').insert({
-            calendar_id: cal.id,
-            user_id: userId,
-            invitation_id: invitedByEmail.id,
-            member_name: cleanName,
-            member_email: normalizedEmail,
-            role: 'family_member',
-            access_status: 'active',
-            last_access_at: new Date().toISOString(),
-          });
-          await sb
+      // When deferInviteAccept is true (came via /invite/:token), preserve the invitation
+      // so the user returns to /invite/:token to enter their optional display name and accept once.
+      if (!input.deferInviteAccept) {
+        if (input.inviteToken) {
+          try {
+            await this.acceptInvitation(input.inviteToken, {
+              id: userId,
+              full_name: cleanName,
+              email: normalizedEmail,
+              role: 'family_member',
+            });
+            linkedToCalendar = true;
+          } catch {
+            // ignore invalid optional invite token during signup
+          }
+        } else {
+          const { data: invitedByEmail } = await sb
             .from('family_invitations')
-            .update({
-              status: 'accepted',
-              accepted_at: new Date().toISOString(),
-              last_used_at: new Date().toISOString(),
-            })
-            .eq('id', invitedByEmail.id);
-          linkedToCalendar = true;
+            .select('id, status, expires_at, revoked_at, max_uses, use_count')
+            .eq('calendar_id', cal.id)
+            .ilike('invited_email', normalizedEmail)
+            .is('revoked_at', null)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+          const withinLimit =
+            invitedByEmail &&
+            (invitedByEmail.max_uses === null ||
+              invitedByEmail.max_uses === undefined ||
+              (invitedByEmail.use_count || 0) < invitedByEmail.max_uses);
+
+          if (
+            invitedByEmail &&
+            withinLimit &&
+            (!invitedByEmail.expires_at ||
+              new Date(invitedByEmail.expires_at).getTime() > Date.now())
+          ) {
+            await sb.from('calendar_members').insert({
+              calendar_id: cal.id,
+              user_id: userId,
+              invitation_id: invitedByEmail.id,
+              member_name: cleanName || 'Family Member',
+              member_email: normalizedEmail,
+              role: 'family_member',
+              access_status: 'active',
+              last_access_at: new Date().toISOString(),
+            });
+            await sb
+              .from('family_invitations')
+              .update({
+                status: 'accepted',
+                accepted_at: new Date().toISOString(),
+                last_used_at: new Date().toISOString(),
+                use_count: (invitedByEmail.use_count || 0) + 1,
+              })
+              .eq('id', invitedByEmail.id);
+            linkedToCalendar = true;
+          }
         }
       }
 
@@ -789,7 +824,7 @@ export class CalendarRepository {
     writeLocalDb(db);
 
     let linkedToCalendar = false;
-    if (input.inviteToken) {
+    if (input.inviteToken && !input.deferInviteAccept) {
       try {
         await this.acceptInvitation(input.inviteToken, {
           id: newUser.id,
@@ -2225,15 +2260,18 @@ export class CalendarRepository {
           baby_name: cal.baby_name,
           calendar_year: cal.calendar_year,
           expires_at: null,
+          max_uses: null,
+          is_unlimited: false,
         };
       }
 
+      const isUnlimited = inv.max_uses === null || inv.max_uses === undefined;
       let reason: InvitationPreviewResponse['reason'] = 'valid';
       if (inv.revoked_at || inv.status === 'revoked') {
         reason = 'revoked';
       } else if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) {
         reason = 'expired';
-      } else if (inv.use_count >= inv.max_uses) {
+      } else if (!isUnlimited && inv.use_count >= inv.max_uses) {
         reason = 'exhausted';
       }
 
@@ -2245,6 +2283,8 @@ export class CalendarRepository {
         baby_name: cal.baby_name,
         calendar_year: cal.calendar_year,
         expires_at: inv.expires_at,
+        max_uses: isUnlimited ? null : inv.max_uses,
+        is_unlimited: isUnlimited,
       };
     }
 
@@ -2260,15 +2300,19 @@ export class CalendarRepository {
         baby_name: cal.baby_name,
         calendar_year: cal.calendar_year,
         expires_at: null,
+        max_uses: null,
+        is_unlimited: false,
       };
     }
 
+    const maxUsesVal = typeof inv.max_uses === 'number' ? inv.max_uses : null;
+    const isUnlimited = maxUsesVal === null;
     let reason: InvitationPreviewResponse['reason'] = 'valid';
     if (inv.revoked_at || inv.status === 'revoked') {
       reason = 'revoked';
     } else if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) {
       reason = 'expired';
-    } else if (inv.use_count >= inv.max_uses) {
+    } else if (maxUsesVal !== null && inv.use_count >= maxUsesVal) {
       reason = 'exhausted';
     }
 
@@ -2280,12 +2324,15 @@ export class CalendarRepository {
       baby_name: cal.baby_name,
       calendar_year: cal.calendar_year,
       expires_at: inv.expires_at,
+      max_uses: maxUsesVal,
+      is_unlimited: isUnlimited,
     };
   }
 
   async acceptInvitation(
     rawToken: string,
-    authenticatedUser?: UserProfile | null
+    authenticatedUser?: UserProfile | null,
+    preferredName?: string | null
   ): Promise<{
     calendarId: string;
     invitationId: string;
@@ -2295,185 +2342,292 @@ export class CalendarRepository {
     const cleanToken = rawToken.trim();
     const tokenHash = sha256Hex(cleanToken);
     const now = new Date().toISOString();
+    const cleanPreferred = (preferredName || '').trim().slice(0, 120);
+    const cleanProfileName = (authenticatedUser?.full_name || '').trim();
     const sb = getSupabaseAdminClient();
 
     if (sb) {
-      const { data: inv } = await sb
-        .from('family_invitations')
-        .select('*')
-        .eq('token_hash', tokenHash)
-        .maybeSingle();
+      const validUserId =
+        authenticatedUser?.id && authenticatedUser.id !== 'env-admin'
+          ? authenticatedUser.id
+          : null;
 
+      // Primary path: Row-locked PostgreSQL transaction via accept_family_invitation_atomic RPC
+      const rpcRes = await sb.rpc('accept_family_invitation_atomic', {
+        p_token_hash: tokenHash,
+        p_user_id: validUserId,
+        p_preferred_name: cleanPreferred || null,
+        p_profile_name: cleanProfileName || null,
+        p_user_email: authenticatedUser?.email || null,
+      });
+
+      const rpcMissing =
+        rpcRes.error &&
+        (rpcRes.error.code === 'PGRST202' ||
+          rpcRes.error.code === '42883' ||
+          rpcRes.error.message?.toLowerCase().includes('accept_family_invitation_atomic'));
+
+      if (!rpcMissing) {
+        if (rpcRes.error) {
+          throw new Error(rpcRes.error.message);
+        }
+        const payload = (rpcRes.data || {}) as {
+          ok?: boolean;
+          error_code?: string;
+          calendar_id?: string;
+          invitation_id?: string;
+          member_id?: string;
+          invited_name?: string;
+        };
+        if (!payload.ok) {
+          if (payload.error_code === 'INVITE_REVOKED') {
+            throw new Error('This invitation link has been revoked by the parents.');
+          }
+          if (payload.error_code === 'INVITE_EXPIRED') {
+            throw new Error('This invitation link has expired.');
+          }
+          if (payload.error_code === 'INVITE_EXHAUSTED') {
+            throw new Error('This invitation link has reached its maximum number of uses.');
+          }
+          throw new Error('This invitation link is invalid.');
+        }
+
+        const calId = payload.calendar_id || '';
+        const invId = payload.invitation_id || '';
+        const memId = payload.member_id || '';
+        const finalName = payload.invited_name || 'Family Member';
+
+        await this.logActivity(calId, validUserId, 'invitation_accepted', {
+          invitationId: invId,
+          invitedName: finalName,
+          usedCustomName: Boolean(cleanPreferred),
+        });
+
+        return {
+          calendarId: calId,
+          invitationId: invId,
+          memberId: memId,
+          invitedName: finalName,
+        };
+      }
+
+      // Optimistic Compare-And-Swap fallback when migration 008 RPC is pending
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const { data: inv } = await sb
+          .from('family_invitations')
+          .select('*')
+          .eq('token_hash', tokenHash)
+          .maybeSingle();
+
+        if (!inv) {
+          throw new Error('This invitation link is invalid.');
+        }
+
+        if (inv.revoked_at || inv.status === 'revoked') {
+          throw new Error('This invitation link has been revoked by the parents.');
+        }
+        if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) {
+          await sb.from('family_invitations').update({ status: 'expired' }).eq('id', inv.id);
+          throw new Error('This invitation link has expired.');
+        }
+
+        const isUnlimited = inv.max_uses === null || inv.max_uses === undefined;
+        const currentUses = Number(inv.use_count || 0);
+        if (!isUnlimited && currentUses >= inv.max_uses) {
+          throw new Error('This invitation link has reached its maximum number of uses.');
+        }
+
+        let claimQuery = sb
+          .from('family_invitations')
+          .update({
+            status: 'accepted',
+            accepted_at: inv.accepted_at || now,
+            last_used_at: now,
+            use_count: currentUses + 1,
+          })
+          .eq('id', inv.id)
+          .eq('use_count', currentUses)
+          .is('revoked_at', null);
+
+        if (!isUnlimited) {
+          claimQuery = claimQuery.lt('use_count', inv.max_uses);
+        }
+
+        const { data: claimedRows, error: claimErr } = await claimQuery.select('id');
+        if (claimErr) {
+          throw new Error(claimErr.message);
+        }
+        if (!claimedRows || claimedRows.length === 0) {
+          continue; // Concurrent update won the race; re-read & validate
+        }
+
+        const cal = await this.ensureSupabaseCalendarSeeded(sb, inv.calendar_id);
+        const memberEmail = (authenticatedUser?.email || inv.invited_email || '').trim();
+
+        let existingMember: { id: string; member_name: string | null } | null = null;
+        if (validUserId) {
+          const { data: memRow } = await sb
+            .from('calendar_members')
+            .select('id, member_name')
+            .eq('calendar_id', cal.id)
+            .eq('user_id', validUserId)
+            .is('revoked_at', null)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          existingMember = memRow;
+        }
+
+        const existingName = (existingMember?.member_name || '').trim();
+        const memberName =
+          cleanPreferred || cleanProfileName || existingName || 'Family Member';
+        let memberId = '';
+
+        if (existingMember) {
+          memberId = existingMember.id;
+          await sb
+            .from('calendar_members')
+            .update({
+              invitation_id: inv.id,
+              last_access_at: now,
+              member_name: memberName,
+              ...(memberEmail ? { member_email: memberEmail } : {}),
+              access_status: 'active',
+            })
+            .eq('id', existingMember.id);
+        } else {
+          const { data: createdMember, error: memErr } = await sb
+            .from('calendar_members')
+            .insert({
+              calendar_id: cal.id,
+              user_id: validUserId,
+              invitation_id: inv.id,
+              member_name: memberName,
+              member_email: memberEmail,
+              role: 'family_member',
+              access_status: 'active',
+              last_access_at: now,
+            })
+            .select('id')
+            .single();
+          if (memErr || !createdMember) {
+            throw new Error(memErr?.message || 'Failed to register family access');
+          }
+          memberId = createdMember.id;
+        }
+
+        await this.logActivity(cal.id, validUserId, 'invitation_accepted', {
+          invitationId: inv.id,
+          invitedName: memberName,
+          usedCustomName: Boolean(cleanPreferred),
+        });
+
+        return {
+          calendarId: cal.id,
+          invitationId: inv.id,
+          memberId,
+          invitedName: memberName,
+        };
+      }
+
+      throw new Error('This invitation link has reached its maximum number of uses.');
+    }
+
+    // Local mode (mutex-serialized for atomic concurrency safety)
+    return withLocalInviteLock(() => {
+      const db = readLocalDb();
+      const inv = (db.familyInvitations || []).find((i) => i.token_hash === tokenHash);
       if (!inv) {
         throw new Error('This invitation link is invalid.');
       }
-      const cal = await this.ensureSupabaseCalendarSeeded(sb, inv.calendar_id);
-
+      const cal = this.resolveLocalCalendar(db, inv.calendar_id);
       if (inv.revoked_at || inv.status === 'revoked') {
         throw new Error('This invitation link has been revoked by the parents.');
       }
       if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) {
-        await sb.from('family_invitations').update({ status: 'expired' }).eq('id', inv.id);
+        inv.status = 'expired';
+        writeLocalDb(db);
         throw new Error('This invitation link has expired.');
       }
-      if (inv.use_count >= inv.max_uses) {
+      const isUnlimited = inv.max_uses === null || inv.max_uses === undefined;
+      if (!isUnlimited && inv.use_count >= inv.max_uses!) {
         throw new Error('This invitation link has reached its maximum number of uses.');
       }
 
-      const nextUseCount = (inv.use_count || 0) + 1;
-      await sb
-        .from('family_invitations')
-        .update({
-          status: 'accepted',
-          accepted_at: inv.accepted_at || now,
-          last_used_at: now,
-          use_count: nextUseCount,
-        })
-        .eq('id', inv.id);
+      inv.status = 'accepted';
+      inv.accepted_at = inv.accepted_at || now;
+      inv.last_used_at = now;
+      inv.use_count = (inv.use_count || 0) + 1;
 
-      const memberName = authenticatedUser?.full_name || inv.invited_name || 'Family Guest';
-      const memberEmail = authenticatedUser?.email || inv.invited_email || '';
+      const memberEmail = (authenticatedUser?.email || inv.invited_email || '').trim();
+      const existingMem = authenticatedUser?.id
+        ? (db.members || []).find(
+            (m) =>
+              m.calendar_id === cal.id &&
+              m.user_id === authenticatedUser.id &&
+              !m.revoked_at
+          )
+        : undefined;
 
-      let existingMemberQuery = sb
-        .from('calendar_members')
-        .select('id, access_status')
-        .eq('calendar_id', cal.id)
-        .eq('invitation_id', inv.id)
-        .is('revoked_at', null);
+      const existingName = (existingMem?.member_name || '').trim();
+      const memberName =
+        cleanPreferred || cleanProfileName || existingName || 'Family Member';
 
-      if (authenticatedUser?.id) {
-        existingMemberQuery = existingMemberQuery.eq('user_id', authenticatedUser.id);
-      }
-
-      const { data: existingMember } = await existingMemberQuery.limit(1).maybeSingle();
       let memberId = '';
-
-      if (existingMember) {
-        memberId = existingMember.id;
-        await sb
-          .from('calendar_members')
-          .update({
-            last_access_at: now,
-            member_name: memberName,
-            member_email: memberEmail,
-            access_status: 'active',
-          })
-          .eq('id', existingMember.id);
+      if (existingMem) {
+        memberId = existingMem.id;
+        existingMem.invitation_id = inv.id;
+        existingMem.last_access_at = now;
+        existingMem.access_status = 'active';
+        existingMem.member_name = memberName;
+        if (memberEmail) {
+          existingMem.member_email = memberEmail;
+        }
       } else {
-        const { data: createdMember, error: memErr } = await sb
-          .from('calendar_members')
-          .insert({
+        memberId = crypto.randomUUID();
+        db.members = [
+          ...(db.members || []),
+          {
+            id: memberId,
             calendar_id: cal.id,
             user_id: authenticatedUser?.id || null,
             invitation_id: inv.id,
             member_name: memberName,
             member_email: memberEmail,
             role: 'family_member',
+            can_customize_theme: false,
             access_status: 'active',
             last_access_at: now,
-          })
-          .select('id')
-          .single();
-        if (memErr || !createdMember) {
-          throw new Error(memErr?.message || 'Failed to register family access');
-        }
-        memberId = createdMember.id;
+            revoked_at: null,
+            created_at: now,
+          },
+        ];
       }
 
-      await this.logActivity(cal.id, authenticatedUser?.id || null, 'invitation_accepted', {
-        invitationId: inv.id,
-        invitedName: memberName,
-      });
+      db.activityLogs = [
+        {
+          id: crypto.randomUUID(),
+          user_id: authenticatedUser?.id || null,
+          calendar_id: cal.id,
+          action: 'invitation_accepted',
+          details: {
+            invitationId: inv.id,
+            invitedName: memberName,
+            usedCustomName: Boolean(cleanPreferred),
+          },
+          created_at: now,
+        },
+        ...(db.activityLogs || []),
+      ].slice(0, 100);
 
+      writeLocalDb(db);
       return {
         calendarId: cal.id,
         invitationId: inv.id,
         memberId,
         invitedName: memberName,
       };
-    }
-
-    // Local mode
-    const db = readLocalDb();
-    const inv = (db.familyInvitations || []).find((i) => i.token_hash === tokenHash);
-    if (!inv) {
-      throw new Error('This invitation link is invalid.');
-    }
-    const cal = this.resolveLocalCalendar(db, inv.calendar_id);
-    if (inv.revoked_at || inv.status === 'revoked') {
-      throw new Error('This invitation link has been revoked by the parents.');
-    }
-    if (inv.expires_at && new Date(inv.expires_at).getTime() <= Date.now()) {
-      inv.status = 'expired';
-      writeLocalDb(db);
-      throw new Error('This invitation link has expired.');
-    }
-    if (inv.use_count >= inv.max_uses) {
-      throw new Error('This invitation link has reached its maximum number of uses.');
-    }
-
-    inv.status = 'accepted';
-    inv.accepted_at = inv.accepted_at || now;
-    inv.last_used_at = now;
-    inv.use_count += 1;
-
-    const memberName = authenticatedUser?.full_name || inv.invited_name || 'Family Guest';
-    const memberEmail = authenticatedUser?.email || inv.invited_email || '';
-    const existingMem = (db.members || []).find(
-      (m) =>
-        m.calendar_id === cal.id &&
-        m.invitation_id === inv.id &&
-        !m.revoked_at &&
-        (!authenticatedUser?.id || m.user_id === authenticatedUser.id)
-    );
-
-    let memberId = '';
-    if (existingMem) {
-      memberId = existingMem.id;
-      existingMem.last_access_at = now;
-      existingMem.access_status = 'active';
-      existingMem.member_name = memberName;
-      existingMem.member_email = memberEmail;
-    } else {
-      memberId = crypto.randomUUID();
-      db.members = [
-        ...(db.members || []),
-        {
-          id: memberId,
-          calendar_id: cal.id,
-          user_id: authenticatedUser?.id || null,
-          invitation_id: inv.id,
-          member_name: memberName,
-          member_email: memberEmail,
-          role: 'family_member',
-          can_customize_theme: false,
-          access_status: 'active',
-          last_access_at: now,
-          revoked_at: null,
-          created_at: now,
-        },
-      ];
-    }
-
-    db.activityLogs = [
-      {
-        id: crypto.randomUUID(),
-        user_id: authenticatedUser?.id || null,
-        calendar_id: cal.id,
-        action: 'invitation_accepted',
-        details: { invitationId: inv.id, invitedName: memberName },
-        created_at: now,
-      },
-      ...(db.activityLogs || []),
-    ].slice(0, 100);
-
-    writeLocalDb(db);
-    return {
-      calendarId: cal.id,
-      invitationId: inv.id,
-      memberId,
-      invitedName: memberName,
-    };
+    });
   }
 
   /**
@@ -3146,7 +3300,7 @@ export class CalendarRepository {
     invited_name?: string;
     invited_email?: string;
     expires_in_days?: number | null;
-    max_uses?: number;
+    max_uses?: number | null;
     created_by?: string;
   }): Promise<{ invitation: FamilyInvitationRecord; rawToken: string }> {
     const rawToken = crypto.randomBytes(32).toString('base64url');
@@ -3155,7 +3309,20 @@ export class CalendarRepository {
     const now = new Date().toISOString();
     const invitedName = (input.invited_name || '').trim() || 'Family & Friends';
     const invitedEmail = (input.invited_email || '').trim().toLowerCase();
-    const maxUses = Math.min(100, Math.max(1, Number(input.max_uses || 10)));
+
+    let maxUses: number | null;
+    if (input.max_uses === null) {
+      maxUses = null;
+    } else if (input.max_uses === undefined) {
+      maxUses = 10;
+    } else {
+      const parsed = Number(input.max_uses);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 10000) {
+        throw new Error('Max uses must be a whole number of at least 1, or Unlimited.');
+      }
+      maxUses = parsed;
+    }
+
     const expiresAt =
       input.expires_in_days && input.expires_in_days > 0
         ? new Date(Date.now() + input.expires_in_days * 86400 * 1000).toISOString()
@@ -3190,6 +3357,7 @@ export class CalendarRepository {
       await this.logActivity(cal.id, validCreatedBy, 'invitation_created', {
         invitedName,
         invitedEmail,
+        maxUses,
       });
 
       return { invitation: data as FamilyInvitationRecord, rawToken };
@@ -3349,11 +3517,34 @@ export class CalendarRepository {
           .eq('calendar_id', cal.id),
       ]);
       if (error) throw new Error(error.message);
+
+      const userIds = Array.from(
+        new Set(
+          ((members || []) as CalendarMemberRecord[])
+            .map((m) => m.user_id)
+            .filter((uid): uid is string => Boolean(uid))
+        )
+      );
+      let profileNameMap = new Map<string, string>();
+      if (userIds.length > 0) {
+        const { data: profiles } = await sb
+          .from('profiles')
+          .select('id, full_name')
+          .in('id', userIds);
+        profileNameMap = new Map(
+          ((profiles || []) as Array<{ id: string; full_name: string }>).map((p) => [
+            p.id,
+            p.full_name || '',
+          ])
+        );
+      }
+
       const invMap = new Map((invs || []).map((i) => [i.id, i]));
       return ((members || []) as CalendarMemberRecord[]).map((m) => {
         const inv = m.invitation_id ? invMap.get(m.invitation_id) : null;
         return {
           ...m,
+          account_name: m.user_id ? profileNameMap.get(m.user_id) || null : null,
           can_customize_theme: Boolean(m.can_customize_theme),
           invitation_prefix: inv?.token_prefix || null,
           invitation_status: inv ? computeEffectiveInvitationStatus(inv) : null,
@@ -3364,6 +3555,7 @@ export class CalendarRepository {
     const db = readLocalDb();
     const cal = this.resolveLocalCalendar(db, calendarId);
     const invMap = new Map((db.familyInvitations || []).map((i) => [i.id, i]));
+    const userMap = new Map((db.users || []).map((u) => [u.id, u.full_name]));
     return [...(db.members || [])]
       .filter((m) => m.calendar_id === cal.id)
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
@@ -3371,6 +3563,7 @@ export class CalendarRepository {
         const inv = m.invitation_id ? invMap.get(m.invitation_id) : null;
         return {
           ...m,
+          account_name: m.user_id ? userMap.get(m.user_id) || null : null,
           can_customize_theme: Boolean(m.can_customize_theme),
           invitation_prefix: inv?.token_prefix || null,
           invitation_status: inv ? computeEffectiveInvitationStatus(inv) : null,
@@ -3641,6 +3834,305 @@ export class CalendarRepository {
       })
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Global Appearance & Brand Studio (Strictly Isolated from calendar_settings)
+  // ---------------------------------------------------------------------------
+  private validateGlobalColorInput(rawColors?: Partial<GlobalColorTokens>): void {
+    if (!rawColors || typeof rawColors !== 'object') return;
+    const keys: Array<keyof GlobalColorTokens> = [
+      'primary',
+      'secondary',
+      'accent',
+      'highlight',
+      'christmasGreen',
+      'background',
+      'surface',
+      'text',
+      'muted',
+      'border',
+      'success',
+      'warning',
+      'error',
+    ];
+    for (const k of keys) {
+      const val = rawColors[k];
+      if (val !== undefined && !isValidHexColor(String(val))) {
+        throw new Error(`Invalid HEX color for "${k}": "${String(val)}". Use #RRGGBB format.`);
+      }
+    }
+  }
+
+  async getGlobalAppearance(): Promise<{
+    appearance: GlobalAppearanceConfig;
+    hasPrevious: boolean;
+  }> {
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      try {
+        const [{ data: row, error }, { count }] = await Promise.all([
+          sb
+            .from('global_appearance_settings')
+            .select(
+              'id, active_theme_id, custom_color_tokens, typography_settings, interface_settings, updated_by, updated_at'
+            )
+            .eq('singleton_key', 'default')
+            .maybeSingle(),
+          sb
+            .from('global_appearance_history')
+            .select('id', { count: 'exact', head: true }),
+        ]);
+
+        if (!error && row) {
+          return {
+            appearance: mergeGlobalAppearance(row as Partial<GlobalAppearanceConfig>),
+            hasPrevious: (count || 0) > 0,
+          };
+        }
+
+        if (error && !isMissingRelationError(error)) {
+          throw new Error(error.message);
+        }
+      } catch (err) {
+        if (!isMissingRelationError(err as { message?: string; code?: string })) {
+          throw err;
+        }
+      }
+
+      // Safe fallback when migration 007 hasn't run yet
+      const db = readLocalDb();
+      return {
+        appearance: mergeGlobalAppearance(db.globalAppearance),
+        hasPrevious: (db.globalAppearanceHistory || []).length > 0,
+      };
+    }
+
+    const db = readLocalDb();
+    return {
+      appearance: mergeGlobalAppearance(db.globalAppearance),
+      hasPrevious: (db.globalAppearanceHistory || []).length > 0,
+    };
+  }
+
+  async getAdminGlobalAppearance(): Promise<{
+    appearance: GlobalAppearanceConfig;
+    history: GlobalAppearanceHistoryRecord[];
+    hasPrevious: boolean;
+  }> {
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      try {
+        const [{ appearance, hasPrevious }, histRes] = await Promise.all([
+          this.getGlobalAppearance(),
+          sb
+            .from('global_appearance_history')
+            .select('*')
+            .order('changed_at', { ascending: false })
+            .limit(20),
+        ]);
+
+        if (!histRes.error) {
+          return {
+            appearance,
+            history: (histRes.data || []) as GlobalAppearanceHistoryRecord[],
+            hasPrevious,
+          };
+        }
+      } catch {
+        // fallback cleanly
+      }
+    }
+
+    const db = readLocalDb();
+    const history = (db.globalAppearanceHistory || []).slice(0, 20);
+    return {
+      appearance: mergeGlobalAppearance(db.globalAppearance),
+      history,
+      hasPrevious: history.length > 0,
+    };
+  }
+
+  async updateGlobalAppearance(
+    updates: Partial<GlobalAppearanceConfig>,
+    actor?: UserProfile | null
+  ): Promise<{
+    appearance: GlobalAppearanceConfig;
+    history: GlobalAppearanceHistoryRecord[];
+    hasPrevious: boolean;
+  }> {
+    if (
+      updates.active_theme_id &&
+      !['ruby-christmas', 'nordic-festive', 'candy-christmas'].includes(updates.active_theme_id)
+    ) {
+      throw new Error('Invalid global theme ID.');
+    }
+    this.validateGlobalColorInput(updates.custom_color_tokens);
+
+    const { appearance: current } = await this.getGlobalAppearance();
+    const targetThemeId = (updates.active_theme_id ||
+      current.active_theme_id) as GlobalThemeId;
+
+    const mergedNext = mergeGlobalAppearance({
+      ...current,
+      ...updates,
+      active_theme_id: targetThemeId,
+      custom_color_tokens: {
+        ...current.custom_color_tokens,
+        ...(updates.custom_color_tokens || {}),
+      },
+      typography_settings: {
+        ...current.typography_settings,
+        ...(updates.typography_settings || {}),
+      },
+      interface_settings: {
+        ...current.interface_settings,
+        ...(updates.interface_settings || {}),
+      },
+    });
+
+    const now = new Date().toISOString();
+    const safeActorId =
+      actor?.id && actor.id !== 'env-admin' ? actor.id : null;
+    const actorEmail = actor?.email || 'platform-admin';
+
+    const sb = getSupabaseAdminClient();
+    if (sb) {
+      try {
+        const { data: savedRow, error } = await sb
+          .from('global_appearance_settings')
+          .upsert(
+            {
+              singleton_key: 'default',
+              active_theme_id: mergedNext.active_theme_id,
+              custom_color_tokens: mergedNext.custom_color_tokens,
+              typography_settings: mergedNext.typography_settings,
+              interface_settings: mergedNext.interface_settings,
+              updated_by: safeActorId,
+              updated_at: now,
+            },
+            { onConflict: 'singleton_key' }
+          )
+          .select('*')
+          .single();
+
+        if (!error && savedRow) {
+          const savedAppearance = mergeGlobalAppearance(
+            savedRow as Partial<GlobalAppearanceConfig>
+          );
+          await sb.from('global_appearance_history').insert({
+            previous_theme_id: current.active_theme_id,
+            new_theme_id: savedAppearance.active_theme_id,
+            previous_snapshot: current,
+            new_snapshot: savedAppearance,
+            changed_by: safeActorId,
+            changed_by_email: actorEmail,
+            changed_at: now,
+          });
+          return this.getAdminGlobalAppearance();
+        }
+        if (error && !isMissingRelationError(error)) {
+          throw new Error(error.message);
+        }
+      } catch (err) {
+        if (!isMissingRelationError(err as { message?: string; code?: string })) {
+          throw err;
+        }
+      }
+    }
+
+    const db = readLocalDb();
+    const savedAppearance: GlobalAppearanceConfig = {
+      ...mergedNext,
+      id: current.id || 'default',
+      updated_by: safeActorId,
+      updated_at: now,
+    };
+    const historyEntry: GlobalAppearanceHistoryRecord = {
+      id: crypto.randomUUID(),
+      previous_theme_id: current.active_theme_id,
+      new_theme_id: savedAppearance.active_theme_id,
+      previous_snapshot: current,
+      new_snapshot: savedAppearance,
+      changed_by: safeActorId,
+      changed_by_email: actorEmail,
+      changed_at: now,
+    };
+    db.globalAppearance = savedAppearance;
+    db.globalAppearanceHistory = [
+      historyEntry,
+      ...(db.globalAppearanceHistory || []),
+    ].slice(0, 30);
+    writeLocalDb(db);
+    return this.getAdminGlobalAppearance();
+  }
+
+  async applyGlobalTheme(
+    themeId: GlobalThemeId,
+    actor?: UserProfile | null
+  ): Promise<{
+    appearance: GlobalAppearanceConfig;
+    history: GlobalAppearanceHistoryRecord[];
+    hasPrevious: boolean;
+  }> {
+    const def = getGlobalThemeDefinition(themeId);
+    const { appearance: current } = await this.getGlobalAppearance();
+    return this.updateGlobalAppearance(
+      {
+        active_theme_id: def.id,
+        custom_color_tokens: { ...def.colors },
+        typography_settings: { ...current.typography_settings, ...def.typography },
+        interface_settings: { ...current.interface_settings, ...def.interface },
+      },
+      actor
+    );
+  }
+
+  async restorePreviousGlobalAppearance(actor?: UserProfile | null): Promise<{
+    appearance: GlobalAppearanceConfig;
+    history: GlobalAppearanceHistoryRecord[];
+    hasPrevious: boolean;
+  }> {
+    const { history } = await this.getAdminGlobalAppearance();
+    const latest = history[0];
+    if (!latest || !latest.previous_snapshot) {
+      throw new Error('No previous global theme history is available to restore.');
+    }
+    const prev = mergeGlobalAppearance(latest.previous_snapshot);
+    return this.updateGlobalAppearance(
+      {
+        active_theme_id: prev.active_theme_id,
+        custom_color_tokens: prev.custom_color_tokens,
+        typography_settings: prev.typography_settings,
+        interface_settings: prev.interface_settings,
+      },
+      actor
+    );
+  }
+
+  async resetGlobalAppearance(
+    scope: 'theme' | 'all',
+    themeId?: GlobalThemeId,
+    actor?: UserProfile | null
+  ): Promise<{
+    appearance: GlobalAppearanceConfig;
+    history: GlobalAppearanceHistoryRecord[];
+    hasPrevious: boolean;
+  }> {
+    const { appearance: current } = await this.getGlobalAppearance();
+    if (scope === 'theme') {
+      const target = getGlobalThemeDefinition(themeId || current.active_theme_id);
+      return this.updateGlobalAppearance(
+        {
+          active_theme_id: target.id,
+          custom_color_tokens: { ...target.colors },
+        },
+        actor
+      );
+    }
+    const defaults = buildDefaultGlobalAppearance(themeId || DEFAULT_GLOBAL_THEME_ID);
+    return this.updateGlobalAppearance(defaults, actor);
+  }
 }
 
 export const repository = new CalendarRepository();
+
