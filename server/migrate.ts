@@ -44,6 +44,10 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
       members_tbl: string | null;
       activity_tbl: string | null;
       calendar_settings_tbl: string | null;
+      global_appearance_tbl: string | null;
+      global_appearance_hist_tbl: string | null;
+      max_uses_nullable: string | null;
+      accept_atomic_fn: string | null;
     }>(`
       SELECT
         to_regclass('public.calendars')::text AS calendars_tbl,
@@ -51,7 +55,17 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
         to_regclass('public.family_invitations')::text AS invitations_tbl,
         to_regclass('public.calendar_members')::text AS members_tbl,
         to_regclass('public.activity_logs')::text AS activity_tbl,
-        to_regclass('public.calendar_settings')::text AS calendar_settings_tbl
+        to_regclass('public.calendar_settings')::text AS calendar_settings_tbl,
+        to_regclass('public.global_appearance_settings')::text AS global_appearance_tbl,
+        to_regclass('public.global_appearance_history')::text AS global_appearance_hist_tbl,
+        (
+          SELECT c.is_nullable
+          FROM information_schema.columns c
+          WHERE c.table_schema = 'public'
+            AND c.table_name = 'family_invitations'
+            AND c.column_name = 'max_uses'
+        ) AS max_uses_nullable,
+        to_regprocedure('public.accept_family_invitation_atomic(text,uuid,text,text,text)')::text AS accept_atomic_fn
     `);
 
     const row = check.rows[0];
@@ -95,6 +109,36 @@ export async function ensureSupabaseSchemaMigrated(): Promise<void> {
         await client.query(sql);
         await client.query(`NOTIFY pgrst, 'reload schema';`);
         console.log('Supabase themes & backgrounds migration (006) applied.');
+      }
+    }
+
+    if (!row?.global_appearance_tbl || !row?.global_appearance_hist_tbl) {
+      const m007 = path.resolve(
+        process.cwd(),
+        'supabase',
+        'migrations',
+        '007_global_appearance_studio.sql'
+      );
+      if (fs.existsSync(m007)) {
+        const sql = fs.readFileSync(m007, 'utf8');
+        await client.query(sql);
+        await client.query(`NOTIFY pgrst, 'reload schema';`);
+        console.log('Supabase global appearance studio migration (007) applied.');
+      }
+    }
+
+    if (row?.max_uses_nullable !== 'YES' || !row?.accept_atomic_fn) {
+      const m008 = path.resolve(
+        process.cwd(),
+        'supabase',
+        'migrations',
+        '008_unlimited_invites_and_atomic_accept.sql'
+      );
+      if (fs.existsSync(m008)) {
+        const sql = fs.readFileSync(m008, 'utf8');
+        await client.query(sql);
+        await client.query(`NOTIFY pgrst, 'reload schema';`);
+        console.log('Supabase unlimited invitations & atomic accept migration (008) applied.');
       }
     }
   } catch (err) {
